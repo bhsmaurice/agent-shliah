@@ -126,8 +126,51 @@
   .one-page-columns section { margin-bottom: 2mm; }
   #print-sheet .one-page-content p { margin: 0 0 .65mm; overflow-wrap: anywhere; white-space: pre-wrap; break-inside: avoid; }
   #print-sheet .one-page-content [lang="he"] { font-size: inherit; }
+  #print-sheet.houppa-print { display: block; position: fixed; left: -300vw; top: 0; }
+  .hp-page { --navy: #0B1B3F; --gold: #B78A2D; --gold-soft: #F6EFDF; --hp-line: #D9DEE8; --hp-muted: #5B6478; width: 297mm; height: 209mm; padding: 9mm 11mm 7mm; display: flex; flex-direction: column; position: relative; overflow: hidden; background: #fff; color: var(--navy); font: 9.3pt/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .hp-page::before { content: ""; position: absolute; inset: 4mm; border: .5mm solid var(--gold); border-radius: 3mm; }
+  .hp-page::after { content: ""; position: absolute; inset: 5.2mm; border: .2mm solid var(--gold); border-radius: 2.4mm; opacity: .6; }
+  .hp-page [lang="he"] { font-family: "Frank Ruehl CLM", "Taamey Frank CLM", "David", "Times New Roman", serif; direction: rtl; unicode-bidi: isolate; }
+  .hp-head { display: grid; grid-template-columns: 34mm 1fr 34mm; align-items: center; padding: 0 3mm 3mm; border-bottom: .3mm solid var(--gold); margin-bottom: 4mm; }
+  .hp-head img { width: 19mm; height: 19mm; object-fit: contain; }
+  .hp-title { text-align: center; min-width: 0; }
+  .hp-over { font-size: 7.5pt; letter-spacing: .35em; text-transform: uppercase; color: var(--gold); font-weight: 650; }
+  #print-sheet .hp-title h1 { font: 700 23pt/1.05 Georgia, "Times New Roman", serif; margin: .8mm 0; border: 0; }
+  .hp-title h1 .hp-and { color: var(--gold); padding: 0 2mm; font-weight: 400; }
+  .hp-infos { font-size: 9pt; color: var(--hp-muted); }
+  .hp-infos b { color: var(--navy); }
+  #print-sheet .hp-hedate { font-size: 12.5pt; text-align: right; line-height: 1.25; }
+  .hp-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 4mm; min-height: 0; position: relative; z-index: 1; }
+  .hp-box { border: .3mm solid var(--hp-line); border-radius: 2.5mm; padding: 3.2mm 4mm 3mm; min-height: 0; overflow: hidden; font-size: var(--fs, 9.3pt); }
+  #print-sheet .hp-box h2 { display: flex; align-items: center; gap: 2.5mm; margin: 0 0 2.4mm; font-size: 10.5pt; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; }
+  .hp-num { width: 6mm; height: 6mm; border-radius: 50%; background: var(--navy); color: #fff; font-size: 8.5pt; display: grid; place-items: center; flex-shrink: 0; }
+  #print-sheet .hp-box h2 [lang="he"] { margin-left: auto; font-size: 12pt; text-transform: none; color: var(--gold); }
+  .hp-empty { color: #A4ABBA; font-style: italic; }
+  #print-sheet .hp-box p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hp-steps { list-style: none; margin: 0; padding: 0; }
+  .hp-steps li { display: grid; grid-template-columns: 14mm 1fr; gap: 3mm; padding: 1.1mm 0; border-bottom: .2mm dashed var(--hp-line); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hp-steps li:last-child, .hp-ket div:last-child, .hp-sheva li:last-child { border-bottom: 0; }
+  .hp-steps .hp-h { font-weight: 700; color: var(--gold); }
+  .hp-ket div { display: grid; grid-template-columns: 1fr 22mm; align-items: baseline; gap: 3mm; padding: 1.1mm 0; border-bottom: .2mm dashed var(--hp-line); }
+  .hp-ket span:first-child { font-size: 1.45em; font-weight: 700; line-height: 1.2; text-align: right; }
+  .hp-ket .hp-small span:first-child { font-size: 1.3em; font-weight: 400; }
+  .hp-lbl { font-size: 8pt; color: var(--hp-muted); font-weight: 650; text-transform: uppercase; letter-spacing: .03em; }
+  .hp-talit { background: var(--gold-soft); border-radius: 2mm; padding: 1.8mm 3mm; margin-bottom: 2.2mm; white-space: pre-wrap; }
+  .hp-sheva { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: .8mm 5mm; }
+  .hp-sheva li { display: flex; align-items: center; gap: 2.2mm; padding: .8mm 0; border-bottom: .2mm dashed var(--hp-line); min-width: 0; }
+  .hp-sheva .hp-n { width: 5.2mm; height: 5.2mm; border: .3mm solid var(--gold); border-radius: 50%; display: grid; place-items: center; font-size: 7.5pt; font-weight: 700; color: var(--gold); flex-shrink: 0; }
+  .hp-sheva .hp-b { display: block; color: var(--hp-muted); font-size: 7.8pt; line-height: 1.1; }
+  .hp-sheva .hp-p { font-weight: 650; overflow-wrap: anywhere; }
+  .hp-note { margin-top: 1.6mm !important; color: var(--hp-muted); font-style: italic; }
+  .hp-call { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 5mm; }
+  .hp-call .hp-wide { grid-column: 1 / -1; border-top: .2mm dashed var(--hp-line); padding-top: 1.6mm; }
+  #print-sheet .hp-call h3 { margin: 0 0 .6mm; font-size: 8pt; color: var(--gold); text-transform: uppercase; letter-spacing: .05em; }
+  .hp-side { color: var(--hp-muted); font-size: .85em; font-weight: 650; }
+  .hp-foot { display: flex; justify-content: space-between; font-size: 7pt; color: var(--hp-muted); padding: 2.2mm 3mm 0; position: relative; z-index: 1; }
   @media print {
     @page { margin: 14mm; }
+    @page marriage-houppa { size: A4 landscape; margin: 0; }
+    #print-sheet.houppa-print { position: static; page: marriage-houppa; font-size: 9.3pt; }
     @page marriage-single { size: A4 landscape; margin: 7mm; }
     #print-sheet.one-page-print { position: static; page: marriage-single; }
     @page marriage-blank { size: A4 portrait; margin: 11mm 13mm; }
@@ -194,6 +237,7 @@
           <button id="save-draft" type="submit">Enregistrer comme brouillon</button>
           <button type="button" id="pdf">Imprimer / Enregistrer en PDF</button>
           <button type="button" id="single-pdf">Imprimer sur une page</button>
+          <button type="button" id="houppa-pdf">Fiche ‘houppa (A4 paysage)</button>
           <button type="button" id="blank-pdf">Imprimer le formulaire vierge</button>
         </div>
       </form>
@@ -274,7 +318,7 @@ function feedback(message = '') {
 
 function setBusy(value) {
   busy = value;
-  for (const id of ['save', 'save-draft', 'logout', 'refresh', 'new-form', 'new-list', 'pdf', 'blank-pdf', 'single-pdf']) get(id).disabled = value;
+  for (const id of ['save', 'save-draft', 'logout', 'refresh', 'new-form', 'new-list', 'pdf', 'blank-pdf', 'single-pdf', 'houppa-pdf']) get(id).disabled = value;
   for (const fieldset of get('fields').children) fieldset.disabled = value;
 }
 
@@ -1259,12 +1303,209 @@ function printSinglePage() {
   }
   content.append(columns);
   paper.append(content);
-  sheet.classList.remove('blank-print');
+  sheet.classList.remove('blank-print', 'houppa-print');
   sheet.classList.add('one-page-print');
   sheet.replaceChildren(paper);
   fitSinglePage();
   window.print();
 }
+
+// ─── Fiche ‘houppa : une page A4 paysage, 4 cadres ───────────────
+const shevaBlessings = ['Boré peri haguéfen', 'Chéhakol bara likhvodo', 'Yotser haadam', 'Acher yatsar et haadam', 'Sos tassis', 'Samea’h tessama’h', 'Acher bara'];
+
+function hpEl(tag, className, content) {
+  const element = create(tag, content);
+  if (className) element.className = className;
+  return element;
+}
+
+function hpHebrew(tag, className, content) {
+  const element = hpEl(tag, className, content);
+  element.lang = 'he';
+  element.dir = 'rtl';
+  return element;
+}
+
+function hpBox(number, title, hebrew) {
+  const box = hpEl('section', 'hp-box');
+  const heading = create('h2');
+  heading.append(hpEl('span', 'hp-num', String(number)), document.createTextNode(title));
+  if (hebrew) heading.append(hpHebrew('span', '', hebrew));
+  box.append(heading);
+  return box;
+}
+
+function hpEmpty(box) {
+  if (box.children.length === 1) box.append(hpEl('p', 'hp-empty', 'À compléter'));
+}
+
+function hpTime(value) {
+  return value ? value.replace(':', 'h') : '';
+}
+
+function hpHebrewName(name, father, link) {
+  return [name, father].map(part => part?.trim()).every(Boolean) ? name.trim() + ' ' + link + ' ' + father.trim() : (name || '').trim();
+}
+
+function hpHebrewDate(a) {
+  const date = [a.ketoubaDay, a.ketoubaMonth, a.ketoubaYear].map(part => part?.trim()).filter(Boolean).join(' ');
+  return [a.ketoubaWeekday?.trim(), date].filter(Boolean).join(', ');
+}
+
+function hpSides(groom, bride, common) {
+  const lines = [];
+  if (common?.trim()) lines.push(['', common.trim()]);
+  if (groom?.trim()) lines.push(['Côté ‘hatan', groom.trim()]);
+  if (bride?.trim()) lines.push(['Côté kala', bride.trim()]);
+  return lines;
+}
+
+function fitHouppaBoxes() {
+  for (const box of get('print-sheet').querySelectorAll('.hp-box')) {
+    let size = 9.3;
+    box.style.removeProperty('--fs');
+    while (box.scrollHeight > box.clientHeight + 1 && size > 6.2) {
+      size -= 0.3;
+      box.style.setProperty('--fs', size.toFixed(1) + 'pt');
+    }
+  }
+}
+
+async function printHouppa() {
+  const a = readQuestionAnswers();
+  const sheet = get('print-sheet');
+  const page = hpEl('div', 'hp-page');
+
+  // En-tête
+  const head = hpEl('header', 'hp-head');
+  const logo = create('img');
+  logo.src = printLogo;
+  logo.alt = '';
+  const title = hpEl('div', 'hp-title');
+  const names = ['groom', 'bride'].map(person => [a[person + 'GivenNames'], a[person + 'FamilyName']]
+    .map(part => part?.trim()).filter(Boolean).join(' ') || a[person + 'Name']?.trim()).filter(Boolean);
+  const h1 = create('h1');
+  names.forEach((name, index) => {
+    if (index) h1.append(hpEl('span', 'hp-and', '&'));
+    h1.append(document.createTextNode(name));
+  });
+  if (!names.length) h1.textContent = 'Fiche de la ‘houppa';
+  const infos = hpEl('div', 'hp-infos');
+  const longDate = a.weddingDate ? new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(a.weddingDate + 'T12:00:00Z')) : '';
+  const when = [longDate && longDate[0].toUpperCase() + longDate.slice(1), hpTime(a.weddingTime)].filter(Boolean).join(' · ');
+  if (when) infos.append(hpEl('b', '', when));
+  if (a.weddingPlace?.trim()) infos.append(document.createTextNode((when ? '  ·  ' : '') + a.weddingPlace.trim()));
+  title.append(hpEl('div', 'hp-over', 'Fiche de la ‘houppa'), h1, infos);
+  const heDate = hpHebrew('div', 'hp-hedate');
+  const heDay = [a.ketoubaDay, a.ketoubaMonth, a.ketoubaYear].map(part => part?.trim()).filter(Boolean).join(' ');
+  [a.ketoubaWeekday?.trim(), heDay].filter(Boolean).forEach((part, index) => {
+    if (index) heDate.append(create('br'));
+    heDate.append(document.createTextNode(part));
+  });
+  head.append(logo, title, heDate);
+
+  const grid = hpEl('div', 'hp-grid');
+
+  // 1. Déroulé
+  const steps = hpBox(1, 'Déroulé de la ‘houppa');
+  const list = hpEl('ul', 'hp-steps');
+  const step = (hour, label, value) => {
+    if (!hour && !value?.trim()) return;
+    const item = create('li');
+    const text = create('span');
+    text.append(hpEl('strong', '', label + (value?.trim() ? ' : ' : '')), document.createTextNode(value?.trim() || ''));
+    item.append(hpEl('span', 'hp-h', hour), text);
+    list.append(item);
+  };
+  step(hpTime(a.arrivalTime), 'Arrivée des mariés', '');
+  step(hpTime(a.processionTime), 'Cortège', '');
+  step('', 'Accompagnent le ‘hatan', a.groomEscorts);
+  step('', 'Accompagnent la kala', a.brideEscorts);
+  step('', 'Entrée, musique et signal', a.processionOrder);
+  step('', 'Lecture de la ketouba', a.ketubahReader);
+  step('', 'Yi’houd', a.yichudPlan);
+  step('', 'Référent sur place', a.ceremonyCoordinator);
+  if (list.children.length) steps.append(list);
+  hpEmpty(steps);
+
+  // 2. Ketouba
+  const ketouba = hpBox(2, 'Ketouba', 'כתובה');
+  const ket = hpEl('div', 'hp-ket');
+  const ketLine = (label, value, small) => {
+    if (!value?.trim()) return;
+    const line = hpEl('div', small ? 'hp-small' : '');
+    line.append(hpHebrew('span', '', value.trim()), hpEl('span', 'hp-lbl', label));
+    ket.append(line);
+  };
+  ketLine('‘Hatan', hpHebrewName(a.groomHebrew, a.groomFatherHebrew, 'בן'));
+  ketLine('Kallah', hpHebrewName(a.brideHebrew, a.brideFatherHebrew, 'בת'));
+  ketLine('Date', hpHebrewDate(a), true);
+  ketLine('Ville', a.ketoubaCity, true);
+  ketLine('Témoin 1', a.ketoubaWitnessOneHebrew, true);
+  ketLine('Témoin 2', a.ketoubaWitnessTwoHebrew, true);
+  if (ket.children.length) ketouba.append(ket);
+  hpEmpty(ketouba);
+
+  // 3. Talit et Chéva Berakhot
+  const sheva = hpBox(3, 'Talit & Chéva Berakhot', 'שבע ברכות');
+  if (a.tallitHolders?.trim()) {
+    const talit = hpEl('p', 'hp-talit');
+    talit.append(document.createTextNode('Tiennent le talit : '), hpEl('strong', '', a.tallitHolders.trim()));
+    sheva.append(talit);
+  }
+  const blessings = hpEl('ul', 'hp-sheva');
+  shevaBlessings.forEach((blessing, index) => {
+    const person = a['sheva' + (index + 1)]?.trim();
+    const item = create('li');
+    const text = create('span');
+    text.append(hpEl('span', 'hp-b', blessing), hpEl('span', person ? 'hp-p' : 'hp-p hp-empty', person || '—'));
+    item.append(hpEl('span', 'hp-n', String(index + 1)), text);
+    blessings.append(item);
+  });
+  if (shevaBlessings.some((_, index) => a['sheva' + (index + 1)]?.trim())) sheva.append(blessings);
+  if (a.shevaOrder?.trim()) sheva.append(hpEl('p', 'hp-note', a.shevaOrder.trim()));
+  hpEmpty(sheva);
+
+  // 4. Personnes à appeler sous la ‘houppa
+  const calls = hpBox(4, 'Personnes à appeler sous la ‘houppa');
+  const call = hpEl('div', 'hp-call');
+  const block = (label, lines, wide) => {
+    if (!lines.length) return;
+    const part = hpEl('div', wide ? 'hp-wide' : '');
+    part.append(create('h3', label));
+    for (const [side, text] of lines) {
+      const line = create('p');
+      if (side && lines.length > 1) line.append(hpEl('span', 'hp-side', side + ' — '));
+      line.append(document.createTextNode(text));
+      part.append(line);
+    }
+    call.append(part);
+  };
+  block('Mamies', hpSides(a.groomGrandmothers, a.brideGrandmothers, a.grandmothers));
+  block('Papis', hpSides(a.groomGrandfathers, a.brideGrandfathers, a.grandfathers));
+  block('Autres personnes', hpSides(a.groomOtherHonorees, a.brideOtherHonorees, a.otherHonorees));
+  block('Appel des noms', a.announcementLead?.trim() ? [['', a.announcementLead.trim()]] : []);
+  block('Disparus à rappeler', hpSides(a.groomMemorialNames, a.brideMemorialNames, a.memorialNames), true);
+  if (call.children.length) calls.append(call);
+  hpEmpty(calls);
+
+  grid.append(steps, ketouba, sheva, calls);
+  const foot = hpEl('footer', 'hp-foot');
+  foot.append(create('span', 'Beth Habad S Maurice Plateau · 30 av. du Maréchal de Lattre de Tassigny · 07 70 24 17 46'), create('span', ''));
+  page.append(head, grid, foot);
+
+  sheet.classList.remove('blank-print', 'one-page-print');
+  sheet.classList.add('houppa-print');
+  sheet.replaceChildren(page);
+  await logo.decode().catch(() => {});
+  fitHouppaBoxes();
+  window.print();
+}
+
+get('houppa-pdf').onclick = printHouppa;
+window.addEventListener('beforeprint', () => {
+  if (get('print-sheet').classList.contains('houppa-print')) fitHouppaBoxes();
+});
 
 get('single-pdf').onclick = printSinglePage;
 window.addEventListener('beforeprint', fitSinglePage);
@@ -1273,7 +1514,7 @@ get('blank-pdf').onclick = printBlank;
 get('pdf').onclick = () => {
   const answers = Object.fromEntries(new FormData(form));
   const print = get('print-sheet');
-  print.classList.remove('blank-print');
+  print.classList.remove('blank-print', 'houppa-print');
   print.replaceChildren(create('p', 'Beth Habad S Maurice · Dossier de mariage'), create('h1', couple(answers) || 'Premier rendez-vous'));
   for (const [title, fields, person] of schema) {
     const section = create('section');
@@ -1299,7 +1540,7 @@ get('pdf').onclick = () => {
   window.print();
 };
 window.addEventListener('afterprint', () => {
-  get('print-sheet').classList.remove('blank-print', 'one-page-print');
+  get('print-sheet').classList.remove('blank-print', 'one-page-print', 'houppa-print');
   get('print-sheet').replaceChildren();
 });
 
