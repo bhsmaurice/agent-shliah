@@ -82,10 +82,13 @@
   <div class="carte">
     <h2>2. Les horaires prévus</h2>
     <p class="aide">Sert à comparer « prévu » et « réel » dans le mois.</p>
-    <div id="plan"></div><div id="semaine"></div>
+    <button class="btn" onclick="planningType()">⚡ Mettre le planning type de 35 h</button>
+    <p class="aide">Lun 11h–16h30 · Mar 8h30–13h (Chez Claude) · Mer et Jeu 11h–17h · Ven 8h30–12h30 (Chez Claude) + 13h30–16h · Sam 10h30–17h. Il remplace les horaires de l'employé choisi ci-dessous.</p>
+    <label>Pour quel employé ?</label><select id="pt_emp"></select>
+    <div id="plan" style="margin-top:10px"></div><div id="semaine"></div>
     <details><summary>+ Ajouter un horaire</summary>
       <label>Employé</label><select id="pl_emp"></select>
-      <label>Où ?</label><input id="pl_lieu" list="lieux" value="Synagogue" placeholder="Synagogue, Chez la fille de Claude…"><datalist id="lieux"><option value="Synagogue"><option value="Chez la fille de Claude"></datalist>
+      <label>Où ?</label><input id="pl_lieu" list="lieux" value="Beth Habad" placeholder="Beth Habad, Chez Claude…"><datalist id="lieux"><option value="Beth Habad"><option value="Chez Claude"></datalist>
       <label>Jour</label><select id="pl_jour"></select>
       <div class="duo"><div><label>De</label><input type="time" id="pl_d" value="08:00"></div><div><label>À</label><input type="time" id="pl_f" value="15:00"></div></div>
       <button class="btn" onclick="ajouterPlanning()">Ajouter</button>
@@ -147,7 +150,7 @@ const actifs = () => D.employes.filter(e => e.actif);
 function dessiner() {
   const nom = id => (D.employes.find(e => e.id === id) || {}).nom || '?';
   const opts = actifs().map(e => `<option value="${e.id}">${h(e.nom)}</option>`).join('');
-  for (const id of ['p_emp', 'pl_emp', 't_emp']) { const v = $(id).value; $(id).innerHTML = opts; if (v) $(id).value = v; }
+  for (const id of ['p_emp', 'pl_emp', 't_emp', 'pt_emp']) { const v = $(id).value; $(id).innerHTML = opts; if (v) $(id).value = v; }
   $('pl_jour').innerHTML = [1, 2, 3, 4, 5, 6, 7].map(j => `<option value="${j}">${JOURS[j]}</option>`).join('');
   $('t_jour').innerHTML = '<option value="">Tous les jours</option>' + [1, 2, 3, 4, 5, 6, 7].map(j => `<option value="${j}">${JOURS[j]}</option>`).join('');
 
@@ -182,7 +185,7 @@ function dessiner() {
   const mn = x => { const [a, b] = x.split(':'); return +a * 60 + +b; };
   $('semaine').innerHTML = actifs().map(e => { const m = D.planning.filter(p => p.employe_id === e.id).reduce((t, p) => t + mn(p.fin) - mn(p.debut), 0), ok = m >= 2100;
     return `<div class="ligne"><div><b>${h(e.nom)} — prévu par semaine</b><small>objectif 35h</small></div><div class="gros" style="margin:0;color:${ok ? 'var(--vert)' : 'var(--rouge)'}">${dur(m)}</div></div>`; }).join('');
-  const lieux = [...new Set(['Synagogue', 'Chez la fille de Claude', ...D.planning.map(p => p.lieu)])];
+  const lieux = [...new Set(['Beth Habad', 'Chez Claude', ...D.planning.map(p => p.lieu)])];
   $('qrbox').innerHTML = lieux.map(l => `<figure><img alt="QR ${h(l)}" src="/admin/pointage/qr.svg?lieu=${encodeURIComponent(l)}&password=${encodeURIComponent(PW)}"><figcaption><b>${h(l)}</b><br>Scanner pour pointer</figcaption></figure>`).join('');
 }
 async function agir(url, body, ok) {
@@ -193,6 +196,7 @@ function majPointage(id, btn) { const r = btn.closest('.ligne'); agir('/admin/po
 function ajouterPointage() { agir('/admin/pointage/pointage', { employe_id: $('p_emp').value, jour: $('p_jour').value, arrivee: $('p_a').value, depart: $('p_d').value }); }
 function ajouterPlanning() { agir('/admin/pointage/planning', { employe_id: $('pl_emp').value, jour: $('pl_jour').value, lieu: $('pl_lieu').value, debut: $('pl_d').value, fin: $('pl_f').value }); }
 function ajouterTache() { agir('/admin/pointage/tache', { employe_id: $('t_emp').value, jour: $('t_jour').value, libelle: $('t_lib').value }).then(ok => { if (ok) $('t_lib').value = ''; }); }
+function planningType() { if (confirm('Remplacer le planning de cet employé par le planning type de 35 h ?')) agir('/admin/pointage/planning-type', { employe_id: $('pt_emp').value }, 'Planning mis à jour ✓'); }
 function grandLocal() { agir('/admin/pointage/taches-grand-local', { employe_id: $('t_emp').value }, '8 tâches ajoutées ✓'); }
 function ajouterEmploye() { agir('/admin/pointage/employe', { nom: $('e_nom').value, telephone: $('e_tel').value, langue: $('e_langue').value }).then(ok => { if (ok) { $('e_nom').value = ''; $('e_tel').value = ''; } }); }
 function basculer(id) { const e = D.employes.find(x => x.id === id); agir('/admin/pointage/employe', { id, nom: e.nom, telephone: e.telephone, langue: e.langue, actif: !e.actif }); }

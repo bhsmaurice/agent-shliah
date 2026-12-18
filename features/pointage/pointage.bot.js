@@ -12,7 +12,13 @@
 // ═══════════════════════════════════════════════════════════════
 
 const BOT_WA = process.env.BOT_WHATSAPP_NUMBER || '33743564227';
-const LIEU_DEFAUT = 'Synagogue';
+const LIEU_DEFAUT = 'Beth Habad';
+const CLAUDE = 'Chez Claude';
+// Planning type à 35 h (1 = lundi … 7 = dimanche)
+const PLANNING_TYPE = [
+  [1, LIEU_DEFAUT, '11:00', '16:30'], [2, CLAUDE, '08:30', '13:00'], [3, LIEU_DEFAUT, '11:00', '17:00'], [4, LIEU_DEFAUT, '11:00', '17:00'],
+  [5, CLAUDE, '08:30', '12:30'], [5, LIEU_DEFAUT, '13:30', '16:00'], [6, LIEU_DEFAUT, '10:30', '17:00'],
+];
 const TACHES_GRAND_LOCAL = ['Clean the kitchen', 'Clean the walls', 'Put toilet paper in the toilets', 'Buy water', 'Clean the upstairs office', 'Clean the downstairs office', 'Clean the windows', 'Clean the entrance'];
 let ctx = null;
 
@@ -35,6 +41,7 @@ function lieuDepuisTexte(reste) {
   const r = sansAccents(reste);
   if (!r) return null;
   if (/synagogue|shoul|beth|habad|local/.test(r)) return LIEU_DEFAUT;
+  if (/claude/.test(r)) return CLAUDE;
   return reste.trim().replace(/^(chez|a|au|à)\s+/i, 'Chez ').slice(0, 60);
 }
 function parseCommande(texte) {
@@ -137,7 +144,8 @@ async function cocher(emp, cmd) {
 async function planningTexte(emp) {
   const l = L(emp), r = await ctx.pool.query('SELECT * FROM pointage_planning WHERE employe_id=$1 ORDER BY jour, debut', [emp.id]);
   if (!r.rows.length) return l === 'fr' ? 'Le planning n\'est pas encore rempli. Demande à Levi.' : 'Your schedule is not ready yet. Ask Levi.';
-  return (l === 'fr' ? '*Ton planning :*\n' : '*Your schedule:*\n') + r.rows.map(x => `• ${(l === 'fr' ? JOURS : JOURS_EN)[x.jour]} ${x.debut}–${x.fin}`).join('\n');
+  const lieu = x => (l === 'fr' ? x.lieu : x.lieu === CLAUDE ? "Claude's place" : x.lieu);
+  return (l === 'fr' ? '*Ton planning :*\n' : '*Your schedule:*\n') + r.rows.map(x => `• ${(l === 'fr' ? JOURS : JOURS_EN)[x.jour]} ${x.debut}–${x.fin} (${lieu(x)})`).join('\n');
 }
 const AIDE = {
   fr: '*Pointage*\n• « Arrivée » — quand tu arrives\n• « Départ » — quand tu pars\n• « tâches » — la liste du jour\n• « fait 1 3 » ou « fait tout » — cocher\n• « planning » — tes horaires\n• « heures » — ton total du mois',
@@ -228,6 +236,13 @@ function routes() {
     await pool.query('INSERT INTO pointage_planning (employe_id, jour, lieu, debut, fin) VALUES ($1,$2,$3,$4,$5)', [b.employe_id, j, String(b.lieu || LIEU_DEFAUT).slice(0, 60), d, f]);
     res.json({ ok: true });
   }));
+  // Planning type 35 h : remplace le planning de l'employé
+  app.post('/admin/pointage/planning-type', garde(async (req, res) => {
+    if (!req.body.employe_id) return res.json({ ok: false, message: 'Choisis un employé' });
+    await pool.query('DELETE FROM pointage_planning WHERE employe_id=$1', [req.body.employe_id]);
+    for (const [j, lieu, d, f] of PLANNING_TYPE) await pool.query('INSERT INTO pointage_planning (employe_id, jour, lieu, debut, fin) VALUES ($1,$2,$3,$4,$5)', [req.body.employe_id, j, lieu, d, f]);
+    res.json({ ok: true });
+  }));
   app.post('/admin/pointage/planning/:id/supprimer', garde(async (req, res) => { await pool.query('DELETE FROM pointage_planning WHERE id=$1', [req.params.id]); res.json({ ok: true }); }));
   app.post('/admin/pointage/tache', garde(async (req, res) => {
     const b = req.body || {}, libelle = String(b.libelle || '').trim().slice(0, 200);
@@ -294,4 +309,4 @@ function init(options) {
   return { handleText };
 }
 
-module.exports = { init, _test: { parseCommande, TACHES_GRAND_LOCAL, duree, jourSemaine, tel9, minHHMM } };
+module.exports = { init, _test: { parseCommande, PLANNING_TYPE, lieuDepuisTexte, TACHES_GRAND_LOCAL, duree, jourSemaine, tel9, minHHMM } };

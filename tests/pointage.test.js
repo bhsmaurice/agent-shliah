@@ -7,7 +7,7 @@ test('Commandes de l\'employée', () => {
   assert.equal(P.parseCommande("J'arrive !").cmd, 'arrivee');
   assert.equal(P.parseCommande('Départ').cmd, 'depart');
   assert.equal(P.parseCommande('je pars').cmd, 'depart');
-  assert.deepEqual(P.parseCommande('Pointer synagogue'), { cmd: 'pointer', lieu: 'Synagogue' });
+  assert.deepEqual(P.parseCommande('Pointer synagogue'), { cmd: 'pointer', lieu: 'Beth Habad' });
   assert.equal(P.parseCommande('Pointer chez Mme Cohen').lieu, 'Chez Mme Cohen');
   assert.equal(P.parseCommande('pointer').lieu, null);
   assert.deepEqual(P.parseCommande('fait 1 et 3').numeros, [1, 3]);
@@ -24,6 +24,12 @@ test('Messages en anglais', () => {
   assert.deepEqual(P.parseCommande('done 1 3').numeros, [1, 3]);
   assert.equal(P.parseCommande('done all').tout, true);
   assert.equal(P.TACHES_GRAND_LOCAL.length, 8);
+});
+
+test('Planning type = 35 h', () => {
+  const m = P.PLANNING_TYPE.reduce((s, [, , d, f]) => s + P.minHHMM(f) - P.minHHMM(d), 0);
+  assert.equal(m, 35 * 60);
+  assert.equal(P.lieuDepuisTexte('chez Claude'), 'Chez Claude');
 });
 
 test('Durées, jours et numéros', () => {
