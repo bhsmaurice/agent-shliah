@@ -19,6 +19,13 @@ test('Commandes de l\'employée', () => {
   assert.equal(P.parseCommande('qu\'est-ce que je dois faire ?'), null);
 });
 
+test('Messages en anglais', () => {
+  for (const [t, c] of [["I'm here", 'arrivee'], ['Im going', 'depart'], ["I’m leaving", 'depart'], ['bye', 'depart'], ['tasks', 'taches'], ['schedule', 'planning'], ['hours', 'heures'], ['hi', 'aide']]) assert.equal(P.parseCommande(t).cmd, c, t);
+  assert.deepEqual(P.parseCommande('done 1 3').numeros, [1, 3]);
+  assert.equal(P.parseCommande('done all').tout, true);
+  assert.equal(P.TACHES_GRAND_LOCAL.length, 8);
+});
+
 test('Durées, jours et numéros', () => {
   assert.equal(P.duree(125), '2h05');
   assert.equal(P.duree(0), '0h00');

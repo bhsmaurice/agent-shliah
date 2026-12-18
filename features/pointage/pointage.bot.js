@@ -13,6 +13,7 @@
 
 const BOT_WA = process.env.BOT_WHATSAPP_NUMBER || '33743564227';
 const LIEU_DEFAUT = 'Synagogue';
+const TACHES_GRAND_LOCAL = ['Clean the kitchen', 'Clean the walls', 'Put toilet paper in the toilets', 'Buy water', 'Clean the upstairs office', 'Clean the downstairs office', 'Clean the windows', 'Clean the entrance'];
 let ctx = null;
 
 // ─── Dates (heure de Paris) ───────────────────────────────────
@@ -37,20 +38,21 @@ function lieuDepuisTexte(reste) {
   return reste.trim().replace(/^(chez|a|au|à)\s+/i, 'Chez ').slice(0, 60);
 }
 function parseCommande(texte) {
-  const t = sansAccents(texte).replace(/[!.?]+$/g, '');
+  const t = sansAccents(texte).replace(/[’‘`]/g, "'").replace(/[!.?]+$/g, '');
+  const brut = texte.trim(), reste = m => brut.slice(Math.max(0, brut.length - m[m.length - 1].length));
   let m;
-  if ((m = /^(pointer|pointage)\b\s*(.*)$/.exec(t))) return { cmd: 'pointer', lieu: lieuDepuisTexte(texte.trim().slice(texte.trim().length - m[2].length)) };
-  if ((m = /^(arrivee|j'?arrive|arrive|je suis arrivee|debut|start)\b\s*(.*)$/.exec(t))) return { cmd: 'arrivee', lieu: lieuDepuisTexte(texte.trim().slice(texte.trim().length - m[2].length)) };
-  if ((m = /^(depart|je pars|part|fin|je suis partie|stop)\b\s*(.*)$/.exec(t))) return { cmd: 'depart', lieu: null };
-  if ((m = /^(fait|faite|faits|ok|termine|terminee|finis)\b\s*(.*)$/.exec(t))) {
-    if (/\btout\b|\btous\b|\btoutes\b/.test(m[2])) return { cmd: 'fait', tout: true, numeros: [] };
+  if ((m = /^(pointer|pointage)\b\s*(.*)$/.exec(t))) return { cmd: 'pointer', lieu: lieuDepuisTexte(reste(m)) };
+  if ((m = /^(arrivee|j'?arrive|arrive|je suis arrivee|debut|start|i'?m here|im here|i am here|here|i'?m arrived|i'?ve arrived|i arrived|arrived|i start|good morning)\b\s*(.*)$/.exec(t))) return { cmd: 'arrivee', lieu: lieuDepuisTexte(reste(m)) };
+  if ((m = /^(depart|je pars|part|fin|je suis partie|stop|i'?m going|im going|i am going|i go|going|i'?m leaving|im leaving|i am leaving|i leave|leaving|leave|bye|goodbye|finish|finished|i'?m done|im done|i am done|end)\b\s*(.*)$/.exec(t))) return { cmd: 'depart', lieu: null };
+  if ((m = /^(fait|faite|faits|ok|termine|terminee|finis|done)\b\s*(.*)$/.exec(t))) {
+    if (/\b(tout|tous|toutes|all|everything)\b/.test(m[2])) return { cmd: 'fait', tout: true, numeros: [] };
     const nums = (m[2].match(/\d+/g) || []).map(Number);
     return nums.length ? { cmd: 'fait', numeros: nums } : null;
   }
-  if (/^(taches?|menage|programme|a faire)$/.test(t)) return { cmd: 'taches' };
-  if (/^(planning|horaires?|semaine)$/.test(t)) return { cmd: 'planning' };
-  if (/^(heures|mes heures|total)$/.test(t)) return { cmd: 'heures' };
-  if (/^(aide|help|menu|bonjour|salut|hello|\?)$/.test(t)) return { cmd: 'aide' };
+  if (/^(taches?|menage|programme|a faire|tasks?|to ?do|what to do)$/.test(t)) return { cmd: 'taches' };
+  if (/^(planning|horaires?|semaine|schedule|my schedule|timetable)$/.test(t)) return { cmd: 'planning' };
+  if (/^(heures|mes heures|total|hours|my hours)$/.test(t)) return { cmd: 'heures' };
+  if (/^(aide|help|menu|bonjour|salut|hello|hi|hey|\?)$/.test(t)) return { cmd: 'aide' };
   return null;
 }
 
@@ -58,6 +60,7 @@ function parseCommande(texte) {
 async function creerTables() {
   const q = s => ctx.pool.query(s);
   await q(`CREATE TABLE IF NOT EXISTS pointage_employes (id SERIAL PRIMARY KEY, nom TEXT NOT NULL, telephone TEXT NOT NULL UNIQUE, actif BOOLEAN DEFAULT true, created_at TIMESTAMPTZ DEFAULT NOW())`);
+  await q(`ALTER TABLE pointage_employes ADD COLUMN IF NOT EXISTS langue TEXT DEFAULT 'en'`);
   await q(`CREATE TABLE IF NOT EXISTS pointage_planning (id SERIAL PRIMARY KEY, employe_id INT NOT NULL, jour INT NOT NULL, lieu TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL)`);
   await q(`CREATE TABLE IF NOT EXISTS pointage_taches (id SERIAL PRIMARY KEY, employe_id INT NOT NULL, jour INT, lieu TEXT, libelle TEXT NOT NULL, actif BOOLEAN DEFAULT true)`);
   await q(`CREATE TABLE IF NOT EXISTS pointage_pointages (id SERIAL PRIMARY KEY, employe_id INT NOT NULL, jour DATE NOT NULL, lieu TEXT, arrivee TIMESTAMPTZ NOT NULL, depart TIMESTAMPTZ, source TEXT DEFAULT 'whatsapp')`);
@@ -67,16 +70,20 @@ async function employeParTel(from) {
   const r = await ctx.pool.query('SELECT * FROM pointage_employes WHERE actif=true');
   return r.rows.find(e => tel9(e.telephone) === tel9(from) && tel9(from).length === 9) || null;
 }
+const L = emp => (emp && emp.langue === 'fr' ? 'fr' : 'en');
+const JOURS_EN = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+function heureL(ts, l) { const p = paris(new Date(ts)); return l === 'fr' ? `${pad(p.getHours())}h${pad(p.getMinutes())}` : `${p.getHours() % 12 || 12}:${pad(p.getMinutes())} ${p.getHours() < 12 ? 'AM' : 'PM'}`; }
+function dureeL(min, l) { return l === 'fr' ? duree(min) : `${Math.floor(min / 60)}h ${pad(min % 60)}min`; }
+function texteTaches(liste, l) {
+  if (!liste.length) return l === 'fr' ? 'Aucune tâche prévue aujourd\'hui.' : 'No tasks today.';
+  return liste.map(t => `${t.fait ? '✅' : '▫️'} ${t.n}. ${t.libelle}${t.lieu ? ' (' + t.lieu + ')' : ''}`).join('\n');
+}
 async function tachesDuJour(emp, iso) {
   const j = jourSemaine(iso);
-  const r = await ctx.pool.query(`SELECT * FROM pointage_taches WHERE employe_id=$1 AND actif=true AND (jour IS NULL OR jour=$2) ORDER BY lieu NULLS LAST, id`, [emp.id, j]);
+  const r = await ctx.pool.query(`SELECT * FROM pointage_taches WHERE employe_id=$1 AND actif=true AND (jour IS NULL OR jour=$2) ORDER BY id`, [emp.id, j]);
   const faites = await ctx.pool.query('SELECT tache_id FROM pointage_taches_faites WHERE employe_id=$1 AND jour=$2', [emp.id, iso]);
   const set = new Set(faites.rows.map(x => x.tache_id));
   return r.rows.map((t, i) => ({ ...t, n: i + 1, fait: set.has(t.id) }));
-}
-function texteTaches(liste) {
-  if (!liste.length) return 'Aucune tâche prévue aujourd\'hui.';
-  return liste.map(t => `${t.fait ? '✅' : '▫️'} ${t.n}. ${t.libelle}${t.lieu ? ' (' + t.lieu + ')' : ''}`).join('\n');
 }
 async function ouvert(emp) {
   const r = await ctx.pool.query(`SELECT * FROM pointage_pointages WHERE employe_id=$1 AND depart IS NULL AND arrivee > NOW() - INTERVAL '20 hours' ORDER BY arrivee DESC LIMIT 1`, [emp.id]);
@@ -91,10 +98,10 @@ async function minutesDuMois(emp, mois) {
   return r.rows.reduce((s, x) => s + minutesEntre(x.arrivee, x.depart), 0);
 }
 
-// ─── Actions ──────────────────────────────────────────────────
+// ─── Actions (réponses en anglais simple ou en français selon l'employée) ───
 async function arrivee(emp, lieuDemande) {
-  const deja = await ouvert(emp);
-  if (deja) return `Tu as déjà pointé ton arrivée à ${heureParis(deja.arrivee)} (${deja.lieu || LIEU_DEFAUT}). Écris « Départ » quand tu pars.`;
+  const l = L(emp), deja = await ouvert(emp);
+  if (deja) return l === 'fr' ? `Tu as déjà pointé ton arrivée à ${heureL(deja.arrivee, l)}. Écris « Départ » quand tu pars.` : `You already checked in at ${heureL(deja.arrivee, l)}. Write "I'm going" when you leave.`;
   const iso = aujourdhui();
   let lieu = lieuDemande;
   if (!lieu) {
@@ -103,44 +110,46 @@ async function arrivee(emp, lieuDemande) {
   }
   await ctx.pool.query('INSERT INTO pointage_pointages (employe_id, jour, lieu, arrivee) VALUES ($1,$2,$3,NOW())', [emp.id, iso, lieu]);
   const taches = await tachesDuJour(emp, iso);
-  const taches_lieu = taches.filter(t => !t.lieu || t.lieu === lieu);
-  return `✅ Arrivée enregistrée à ${heureParis(new Date())} — ${lieu}.\n\n*Tâches du jour :*\n${texteTaches(taches_lieu.length ? taches_lieu : taches)}\n\nQuand c'est fini : « fait 1 2 » ou « fait tout ». En partant : « Départ ».`;
+  return l === 'fr'
+    ? `✅ Arrivée enregistrée à ${heureL(new Date(), l)}.\n\n*Tâches du jour :*\n${texteTaches(taches, l)}\n\nQuand c'est fini : « fait 1 2 » ou « fait tout ». En partant : « Départ ».`
+    : `✅ Welcome! Checked in at ${heureL(new Date(), l)}.\n\n*Your tasks today:*\n${texteTaches(taches, l)}\n\nWhen a task is finished, write: done 1 2 (or: done all).\nWhen you leave, write: I'm going.`;
 }
 async function depart(emp) {
-  const p = await ouvert(emp);
-  if (!p) return 'Je n\'ai pas ton arrivée. Écris « Arrivée » d\'abord (ou dis-le à Levi si tu as oublié de pointer).';
+  const l = L(emp), p = await ouvert(emp);
+  if (!p) return l === 'fr' ? 'Je n\'ai pas ton arrivée. Écris « Arrivée » d\'abord (ou dis-le à Levi).' : 'I don\'t see your check-in. Write "I\'m here" first (or tell Levi).';
   await ctx.pool.query('UPDATE pointage_pointages SET depart=NOW() WHERE id=$1', [p.id]);
-  const iso = aujourdhui();
-  const dMin = minutesEntre(p.arrivee, new Date());
-  const total = await minutesDuJour(emp, iso);
+  const iso = aujourdhui(), dMin = minutesEntre(p.arrivee, new Date()), total = await minutesDuJour(emp, iso) ;
   const reste = (await tachesDuJour(emp, iso)).filter(t => !t.fait);
-  let msg = `👋 Départ enregistré à ${heureParis(new Date())}.\nCette visite : ${duree(dMin)} — total aujourd'hui : ${duree(total)}.`;
-  if (reste.length) msg += `\n\n⚠️ Pas encore cochées :\n${reste.map(t => `▫️ ${t.n}. ${t.libelle}`).join('\n')}\n(« fait ${reste.map(t => t.n).join(' ')} » si c'est fait)`;
-  return msg + '\n\nMerci et à bientôt !';
+  let msg = l === 'fr' ? `👋 Départ enregistré à ${heureL(new Date(), l)}.\nCette visite : ${dureeL(dMin, l)} — total aujourd'hui : ${dureeL(total, l)}.` : `👋 Goodbye! Checked out at ${heureL(new Date(), l)}.\nToday: ${dureeL(total, l)}.`;
+  if (reste.length) msg += l === 'fr' ? `\n\n⚠️ Pas encore cochées :\n${reste.map(t => `▫️ ${t.n}. ${t.libelle}`).join('\n')}\n(« fait ${reste.map(t => t.n).join(' ')} » si c'est fait)` : `\n\n⚠️ Not marked yet:\n${reste.map(t => `▫️ ${t.n}. ${t.libelle}`).join('\n')}\n(If they are done, write: done ${reste.map(t => t.n).join(' ')})`;
+  return msg + (l === 'fr' ? '\n\nMerci et à bientôt !' : '\n\nThank you! See you soon 🙏');
 }
 async function cocher(emp, cmd) {
-  const iso = aujourdhui(), liste = await tachesDuJour(emp, iso);
-  if (!liste.length) return 'Aucune tâche prévue aujourd\'hui.';
+  const l = L(emp), iso = aujourdhui(), liste = await tachesDuJour(emp, iso);
+  if (!liste.length) return l === 'fr' ? 'Aucune tâche prévue aujourd\'hui.' : 'No tasks today.';
   const cibles = cmd.tout ? liste : liste.filter(t => cmd.numeros.includes(t.n));
-  if (!cibles.length) return `Je ne trouve pas ce numéro.\n\n${texteTaches(liste)}`;
+  if (!cibles.length) return `${l === 'fr' ? 'Je ne trouve pas ce numéro.' : 'I can\'t find this number.'}\n\n${texteTaches(liste, l)}`;
   for (const t of cibles) await ctx.pool.query('INSERT INTO pointage_taches_faites (employe_id, jour, tache_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [emp.id, iso, t.id]);
-  const maj = await tachesDuJour(emp, iso);
-  const reste = maj.filter(t => !t.fait).length;
-  return `👍 Noté.\n\n${texteTaches(maj)}\n\n${reste ? `Il reste ${reste} tâche${reste > 1 ? 's' : ''}.` : '🎉 Tout est fait !'}`;
+  const maj = await tachesDuJour(emp, iso), reste = maj.filter(t => !t.fait).length;
+  const fin = l === 'fr' ? (reste ? `Il reste ${reste} tâche${reste > 1 ? 's' : ''}.` : '🎉 Tout est fait !') : (reste ? `${reste} task${reste > 1 ? 's' : ''} left.` : '🎉 All done, thank you!');
+  return `👍 ${l === 'fr' ? 'Noté.' : 'Noted.'}\n\n${texteTaches(maj, l)}\n\n${fin}`;
 }
 async function planningTexte(emp) {
-  const r = await ctx.pool.query('SELECT * FROM pointage_planning WHERE employe_id=$1 ORDER BY jour, debut', [emp.id]);
-  if (!r.rows.length) return 'Le planning n\'est pas encore rempli. Demande à Levi.';
-  return '*Ton planning :*\n' + r.rows.map(x => `• ${JOURS[x.jour]} ${x.debut.replace(':', 'h')}–${x.fin.replace(':', 'h')} — ${x.lieu}`).join('\n');
+  const l = L(emp), r = await ctx.pool.query('SELECT * FROM pointage_planning WHERE employe_id=$1 ORDER BY jour, debut', [emp.id]);
+  if (!r.rows.length) return l === 'fr' ? 'Le planning n\'est pas encore rempli. Demande à Levi.' : 'Your schedule is not ready yet. Ask Levi.';
+  return (l === 'fr' ? '*Ton planning :*\n' : '*Your schedule:*\n') + r.rows.map(x => `• ${(l === 'fr' ? JOURS : JOURS_EN)[x.jour]} ${x.debut}–${x.fin}`).join('\n');
 }
-const AIDE = '*Pointage*\n• « Arrivée » — quand tu arrives\n• « Départ » — quand tu pars\n• « tâches » — la liste du jour\n• « fait 1 3 » ou « fait tout » — cocher\n• « planning » — tes horaires\n• « heures » — ton total du mois';
+const AIDE = {
+  fr: '*Pointage*\n• « Arrivée » — quand tu arrives\n• « Départ » — quand tu pars\n• « tâches » — la liste du jour\n• « fait 1 3 » ou « fait tout » — cocher\n• « planning » — tes horaires\n• « heures » — ton total du mois',
+  en: '*Simple commands*\n• I\'m here — when you arrive\n• I\'m going — when you leave\n• tasks — today\'s list\n• done 1 3 — mark tasks finished (or: done all)\n• schedule — your hours\n• hours — your total this month',
+};
 
 // ─── Entrée WhatsApp ──────────────────────────────────────────
 async function handleText(from, texte) {
   try {
     const emp = await employeParTel(from);
     if (!emp) {
-      // Levi : « heures » (ou « heures ménage ») → totaux du mois
+      // Levi : « heures » → totaux du mois
       if (ctx.isAdmin(from) && /^heures( m[ée]nage)?$/i.test(String(texte).trim())) {
         const mois = aujourdhui().slice(0, 7), r = await ctx.pool.query('SELECT * FROM pointage_employes WHERE actif=true ORDER BY nom');
         if (!r.rows.length) return await ctx.sendWhatsApp(from, 'Aucune employée enregistrée dans la page Pointage.'), true;
@@ -151,16 +160,16 @@ async function handleText(from, texte) {
       }
       return false;
     }
-    const c = parseCommande(texte);
+    const l = L(emp), c = parseCommande(texte);
     let rep;
-    if (!c || c.cmd === 'aide') rep = `Bonjour ${emp.nom} !\n\n${AIDE}`;
+    if (!c || c.cmd === 'aide') rep = `${l === 'fr' ? 'Bonjour' : 'Hello'} ${emp.nom}!\n\n${AIDE[l]}`;
     else if (c.cmd === 'arrivee') rep = await arrivee(emp, c.lieu);
     else if (c.cmd === 'depart') rep = await depart(emp);
     else if (c.cmd === 'pointer') rep = (await ouvert(emp)) ? await depart(emp) : await arrivee(emp, c.lieu);
     else if (c.cmd === 'fait') rep = await cocher(emp, c);
-    else if (c.cmd === 'taches') rep = '*Tâches du jour :*\n' + texteTaches(await tachesDuJour(emp, aujourdhui()));
+    else if (c.cmd === 'taches') rep = (l === 'fr' ? '*Tâches du jour :*\n' : '*Your tasks today:*\n') + texteTaches(await tachesDuJour(emp, aujourdhui()), l);
     else if (c.cmd === 'planning') rep = await planningTexte(emp);
-    else if (c.cmd === 'heures') rep = `🕒 Ce mois-ci : *${duree(await minutesDuMois(emp, aujourdhui().slice(0, 7)))}* pointées.`;
+    else if (c.cmd === 'heures') rep = l === 'fr' ? `🕒 Ce mois-ci : *${duree(await minutesDuMois(emp, aujourdhui().slice(0, 7)))}* pointées.` : `🕒 This month: *${dureeL(await minutesDuMois(emp, aujourdhui().slice(0, 7)), 'en')}*.`;
     await ctx.sendWhatsApp(from, rep);
     return true;
   } catch (e) {
@@ -207,8 +216,9 @@ function routes() {
     const b = req.body || {}, nom = String(b.nom || '').trim().slice(0, 80), tel = String(b.telephone || '').replace(/\D/g, '');
     if (!nom || tel.length < 9) return res.json({ ok: false, message: 'Nom et téléphone (ex. 33612345678) obligatoires' });
     const num = tel.length === 10 && tel[0] === '0' ? '33' + tel.slice(1) : tel;
-    if (b.id) await pool.query('UPDATE pointage_employes SET nom=$2, telephone=$3, actif=$4 WHERE id=$1', [b.id, nom, num, b.actif !== false]);
-    else await pool.query('INSERT INTO pointage_employes (nom, telephone) VALUES ($1,$2) ON CONFLICT (telephone) DO UPDATE SET nom=$1, actif=true', [nom, num]);
+    const langue = b.langue === 'fr' ? 'fr' : 'en';
+    if (b.id) await pool.query('UPDATE pointage_employes SET nom=$2, telephone=$3, actif=$4, langue=$5 WHERE id=$1', [b.id, nom, num, b.actif !== false, langue]);
+    else await pool.query('INSERT INTO pointage_employes (nom, telephone, langue) VALUES ($1,$2,$3) ON CONFLICT (telephone) DO UPDATE SET nom=$1, actif=true, langue=$3', [nom, num, langue]);
     res.json({ ok: true });
   }));
   app.post('/admin/pointage/planning', garde(async (req, res) => {
@@ -223,6 +233,12 @@ function routes() {
     if (!b.employe_id || !libelle) return res.json({ ok: false, message: 'Employée et tâche obligatoires' });
     const j = +b.jour >= 1 && +b.jour <= 7 ? +b.jour : null;
     await pool.query('INSERT INTO pointage_taches (employe_id, jour, lieu, libelle) VALUES ($1,$2,$3,$4)', [b.employe_id, j, b.lieu ? String(b.lieu).slice(0, 60) : null, libelle]);
+    res.json({ ok: true });
+  }));
+  // Liste toute prête pour le grand local (en anglais simple)
+  app.post('/admin/pointage/taches-grand-local', garde(async (req, res) => {
+    if (!req.body.employe_id) return res.json({ ok: false, message: 'Choisis une employée' });
+    for (const t of TACHES_GRAND_LOCAL) await pool.query('INSERT INTO pointage_taches (employe_id, jour, lieu, libelle) SELECT $1, NULL, NULL, $2 WHERE NOT EXISTS (SELECT 1 FROM pointage_taches WHERE employe_id=$1 AND libelle=$2 AND actif=true)', [req.body.employe_id, t]);
     res.json({ ok: true });
   }));
   app.post('/admin/pointage/tache/:id/supprimer', garde(async (req, res) => { await pool.query('UPDATE pointage_taches SET actif=false WHERE id=$1', [req.params.id]); res.json({ ok: true }); }));
@@ -277,4 +293,4 @@ function init(options) {
   return { handleText };
 }
 
-module.exports = { init, _test: { parseCommande, duree, jourSemaine, tel9, minHHMM } };
+module.exports = { init, _test: { parseCommande, TACHES_GRAND_LOCAL, duree, jourSemaine, tel9, minHHMM } };
