@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pointage — Beth Habad S Maurice</title>
+<style>
+  :root { --bleu:#0B1B3F; --or:#E8D28E; --fond:#f4f5f8; --vert:#1f8a4c; --rouge:#c0392b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Heebo,system-ui,-apple-system,sans-serif; background:var(--fond); color:#1b1f2a; font-size:17px; }
+  header { background:var(--bleu); color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { font-size:19px; margin:0; } header a { color:var(--or); font-size:15px; text-decoration:none; }
+  nav { display:flex; background:#fff; border-bottom:1px solid #dde; position:sticky; top:0; z-index:5; }
+  nav button { flex:1; padding:14px 6px; border:0; background:none; font:inherit; font-weight:600; color:#778; border-bottom:4px solid transparent; cursor:pointer; }
+  nav button.on { color:var(--bleu); border-bottom-color:var(--or); }
+  main { max-width:760px; margin:0 auto; padding:14px; }
+  .page { display:none; } .page.on { display:block; }
+  .carte { background:#fff; border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+  .carte h2 { margin:0 0 4px; font-size:20px; color:var(--bleu); }
+  .gros { font-size:34px; font-weight:700; color:var(--bleu); margin:6px 0; }
+  .etat { display:inline-block; padding:5px 12px; border-radius:999px; font-weight:600; font-size:15px; }
+  .la { background:#dff5e8; color:var(--vert); } .partie { background:#eceef3; color:#667; } .oubli { background:#fde4e0; color:var(--rouge); }
+  .barre { height:12px; border-radius:6px; background:#e6e8ee; overflow:hidden; margin:10px 0 6px; } .barre i { display:block; height:100%; background:var(--vert); }
+  ul.l { list-style:none; margin:8px 0 0; padding:0; } ul.l li { padding:9px 0; border-bottom:1px solid #eef; display:flex; gap:10px; align-items:center; }
+  ul.l li:last-child { border:0; } .ok { color:var(--vert); } .att { color:#aab; }
+  .aide { color:#778; font-size:15px; margin:4px 0 12px; }
+  input, select { font:inherit; padding:11px; border:1px solid #ccd; border-radius:10px; width:100%; margin-top:6px; background:#fff; }
+  label { display:block; font-weight:600; margin-top:12px; font-size:15px; }
+  .duo { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .btn { background:var(--bleu); color:#fff; border:0; border-radius:12px; padding:13px 18px; font:inherit; font-weight:600; width:100%; margin-top:14px; cursor:pointer; }
+  .btn.cl { background:#fff; color:var(--bleu); border:2px solid var(--bleu); }
+  .x { background:none; border:0; color:var(--rouge); font-size:20px; cursor:pointer; margin-left:auto; }
+  .ligne { display:flex; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid #eef; align-items:center; flex-wrap:wrap; }
+  .ligne:last-child { border:0; } .ligne small { color:#778; display:block; }
+  .mini { padding:7px 10px; border:1px solid var(--bleu); background:#fff; color:var(--bleu); border-radius:9px; font:inherit; font-size:14px; cursor:pointer; }
+  .qr { display:flex; flex-wrap:wrap; gap:16px; } .qr figure { margin:0; text-align:center; } .qr img { width:190px; height:190px; border:1px solid #ddd; border-radius:12px; }
+  details { margin-top:6px; } summary { cursor:pointer; font-weight:600; color:var(--bleu); padding:8px 0; }
+  #msg { position:fixed; bottom:14px; left:14px; right:14px; background:var(--bleu); color:#fff; padding:12px; border-radius:12px; display:none; text-align:center; z-index:9; }
+  @media print { header, nav, .carte:not(#imp) { display:none !important; } }
+</style>
+</head>
+<body>
+<header><h1>🕒 Pointage</h1><a href="/admin">← Retour à l'admin</a></header>
+<nav><button class="on" data-p="auj">Aujourd'hui</button><button data-p="mois">Le mois</button><button data-p="reg">Réglages</button></nav>
+<main>
+
+<div id="auj" class="page on"><div id="cartes"></div></div>
+
+<div id="mois" class="page">
+  <div class="carte">
+    <h2>Heures du mois</h2>
+    <label>Quel mois ?</label><input type="month" id="mois_sel">
+    <div id="totaux"></div>
+    <button class="btn cl" onclick="exporter()">Télécharger pour la paie (CSV)</button>
+  </div>
+  <div class="carte">
+    <h2>Jour par jour</h2>
+    <p class="aide">Un oubli de départ ? Corrige l'heure puis appuie sur OK.</p>
+    <div id="pts"></div>
+    <details><summary>+ Ajouter un pointage oublié</summary>
+      <label>Employé</label><select id="p_emp"></select>
+      <label>Date</label><input type="date" id="p_jour">
+      <div class="duo"><div><label>Arrivée</label><input type="time" id="p_a"></div><div><label>Départ</label><input type="time" id="p_d"></div></div>
+      <button class="btn" onclick="ajouterPointage()">Ajouter</button>
+    </details>
+  </div>
+</div>
+
+<div id="reg" class="page">
+  <div class="carte">
+    <h2>1. L'employé</h2>
+    <p class="aide">Il écrit au bot depuis ce numéro WhatsApp. Seuls les numéros ajoutés ici peuvent pointer.</p>
+    <div id="emps"></div>
+    <details><summary>+ Ajouter un employé</summary>
+      <label>Prénom</label><input id="e_nom" placeholder="Ex. : Sam">
+      <label>Numéro WhatsApp</label><input id="e_tel" placeholder="06 12 34 56 78" inputmode="tel">
+      <label>Langue des messages du bot</label><select id="e_langue"><option value="en">English (simple)</option><option value="fr">Français</option></select>
+      <button class="btn" onclick="ajouterEmploye()">Ajouter</button>
+    </details>
+  </div>
+
+  <div class="carte">
+    <h2>2. Les horaires prévus</h2>
+    <p class="aide">Sert à comparer « prévu » et « réel » dans le mois.</p>
+    <div id="plan"></div><div id="semaine"></div>
+    <details><summary>+ Ajouter un horaire</summary>
+      <label>Employé</label><select id="pl_emp"></select>
+      <label>Où ?</label><input id="pl_lieu" list="lieux" value="Synagogue" placeholder="Synagogue, Chez la fille de Claude…"><datalist id="lieux"><option value="Synagogue"><option value="Chez la fille de Claude"></datalist>
+      <label>Jour</label><select id="pl_jour"></select>
+      <div class="duo"><div><label>De</label><input type="time" id="pl_d" value="08:00"></div><div><label>À</label><input type="time" id="pl_f" value="15:00"></div></div>
+      <button class="btn" onclick="ajouterPlanning()">Ajouter</button>
+    </details>
+  </div>
+
+  <div class="carte">
+    <h2>3. Les tâches de ménage</h2>
+    <p class="aide">Il les reçoit en arrivant et les coche sur WhatsApp.</p>
+    <label>Pour quel employé ?</label><select id="t_emp"></select>
+    <button class="btn" onclick="grandLocal()">⚡ Ajouter les 8 tâches du grand local (en anglais)</button>
+    <div id="tch" style="margin-top:10px"></div>
+    <details><summary>+ Ajouter une autre tâche</summary>
+      <label>Tâche (en anglais si l'employé parle anglais)</label><input id="t_lib" placeholder="Ex. : Clean the kitchen">
+      <label>Quel jour ?</label><select id="t_jour"></select>
+      <button class="btn" onclick="ajouterTache()">Ajouter</button>
+    </details>
+  </div>
+
+  <div class="carte" id="imp">
+    <h2>4. Les QR codes</h2>
+    <p class="aide">Un QR par endroit : à imprimer et à coller sur place (la Shoul, chez la fille de Claude). Il scanne : WhatsApp s'ouvre avec « Pointer » déjà écrit, il appuie sur envoyer. Même QR pour arriver et pour partir.</p>
+    <div class="qr" id="qrbox"></div>
+    <button class="btn cl" onclick="window.print()">Imprimer</button>
+  </div>
+</div>
+
+</main>
+<div id="msg"></div>
+<script>
+const JOURS = ['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+let PW = '', D = null;
+try { const m = /access=([^&]+)/.exec(location.hash); if (m) { PW = decodeURIComponent(m[1]); sessionStorage.setItem('pw', PW); history.replaceState(null, '', location.pathname); } else PW = sessionStorage.getItem('pw') || ''; } catch (e) {}
+const $ = id => document.getElementById(id);
+const h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const dur = m => Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0');
+function toast(t) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; setTimeout(() => m.style.display = 'none', 2600); }
+async function api(url, body) {
+  const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, password: PW }) };
+  const r = await fetch(url + (body === undefined ? (url.includes('?') ? '&' : '?') + 'password=' + encodeURIComponent(PW) : ''), opt);
+  if (r.status === 401) { PW = ''; try { sessionStorage.removeItem('pw'); } catch (e) {} throw new Error('Mot de passe incorrect'); }
+  return r.json();
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === b.dataset.p));
+});
+async function charger() {
+  if (!PW) PW = prompt('Mot de passe admin') || '';
+  try {
+    const r = await api('/admin/pointage/data?mois=' + ($('mois_sel').value || ''));
+    if (!r.ok) return toast(r.message || 'Erreur');
+    try { sessionStorage.setItem('pw', PW); } catch (e) {}
+    D = r; if (!$('mois_sel').value) $('mois_sel').value = r.mois; if (!$('p_jour').value) $('p_jour').value = r.aujourdhui;
+    dessiner();
+  } catch (e) { toast(e.message); }
+}
+const actifs = () => D.employes.filter(e => e.actif);
+function dessiner() {
+  const nom = id => (D.employes.find(e => e.id === id) || {}).nom || '?';
+  const opts = actifs().map(e => `<option value="${e.id}">${h(e.nom)}</option>`).join('');
+  for (const id of ['p_emp', 'pl_emp', 't_emp']) { const v = $(id).value; $(id).innerHTML = opts; if (v) $(id).value = v; }
+  $('pl_jour').innerHTML = [1, 2, 3, 4, 5, 6, 7].map(j => `<option value="${j}">${JOURS[j]}</option>`).join('');
+  $('t_jour').innerHTML = '<option value="">Tous les jours</option>' + [1, 2, 3, 4, 5, 6, 7].map(j => `<option value="${j}">${JOURS[j]}</option>`).join('');
+
+  // ── Aujourd'hui : une grande carte par employé
+  const auj = D.aujourdhui, jsem = ((new Date(auj + 'T12:00:00Z').getUTCDay() + 6) % 7) + 1;
+  $('cartes').innerHTML = actifs().map(e => {
+    const mes = D.pointages.filter(p => p.employe_id === e.id && p.jour === auj).sort((a, b) => a.arrivee.localeCompare(b.arrivee));
+    const dernier = mes[mes.length - 1], taches = D.taches.filter(t => t.employe_id === e.id && (!t.jour || t.jour === jsem));
+    const faites = new Set(D.faites.filter(f => f.employe_id === e.id).map(f => f.tache_id)), nf = taches.filter(t => faites.has(t.id)).length;
+    let etat, gros;
+    if (!dernier) { etat = '<span class="etat partie">Pas encore arrivé</span>'; gros = '—'; }
+    else if (!dernier.depart) { etat = '<span class="etat la">🟢 Au local</span>'; gros = 'Arrivé à ' + dernier.arrivee.replace(':', 'h'); }
+    else { etat = '<span class="etat partie">Parti</span>'; gros = mes[0].arrivee.replace(':', 'h') + ' → ' + dernier.depart.replace(':', 'h'); }
+    return `<div class="carte"><h2>${h(e.nom)}</h2>${etat}<div class="gros">${gros}</div>
+      <b>Tâches : ${nf} sur ${taches.length}</b><div class="barre"><i style="width:${taches.length ? Math.round(100 * nf / taches.length) : 0}%"></i></div>
+      <ul class="l">${taches.map(t => `<li>${faites.has(t.id) ? '<span class="ok">✅</span>' : '<span class="att">⬜</span>'} ${h(t.libelle)}</li>`).join('') || '<li class="att">Aucune tâche prévue — va dans Réglages.</li>'}</ul></div>`;
+  }).join('') || '<div class="carte"><h2>Bienvenue 👋</h2><p class="aide">Commence par l\'onglet <b>Réglages</b> : ajoute ton employé, ses tâches, puis imprime le QR code.</p></div>';
+
+  // ── Mois
+  const tot = {};
+  for (const p of D.pointages) if (p.minutes != null) { const t = tot[p.employe_id] = tot[p.employe_id] || 0; tot[p.employe_id] = t + p.minutes; }
+  $('totaux').innerHTML = actifs().map(e => { const r = tot[e.id] || 0, pr = D.prevu_minutes[e.id] || 0, ec = r - pr;
+    return `<div class="ligne"><div><b>${h(e.nom)}</b><small>prévu ${dur(pr)}</small></div><div style="text-align:right"><div class="gros" style="margin:0">${dur(r)}</div><small>${ec < 0 ? 'il manque ' : '+ '}${dur(Math.abs(ec))}</small></div></div>`; }).join('');
+  $('pts').innerHTML = D.pointages.map(p => `<div class="ligne" data-id="${p.id}"><div><b>${h(nom(p.employe_id))}</b> · ${h(p.jour.slice(8) + '/' + p.jour.slice(5, 7))}${p.depart ? '' : ' <span class="etat oubli">départ oublié</span>'}<small>${h(p.lieu || '')}${p.depart ? ' · ' + dur(p.minutes) : ''}</small></div>
+    <div><input type="time" value="${p.arrivee}" class="a" style="width:105px;display:inline-block"> → <input type="time" value="${p.depart || ''}" class="d" style="width:105px;display:inline-block">
+    <button class="mini" onclick="majPointage(${p.id}, this)">OK</button><button class="x" onclick="supprimer('pointage/${p.id}','ce pointage')">✕</button></div></div>`).join('') || '<p class="aide">Aucun pointage ce mois-ci.</p>';
+
+  // ── Réglages
+  $('emps').innerHTML = D.employes.map(e => `<div class="ligne"><div><b>${h(e.nom)}</b>${e.actif ? '' : ' (désactivé)'}<small>WhatsApp ${h(e.telephone)} · messages en ${e.langue === 'fr' ? 'français' : 'anglais'}</small></div><button class="mini" onclick="basculer(${e.id})">${e.actif ? 'Désactiver' : 'Réactiver'}</button></div>`).join('') || '<p class="aide">Personne pour l\'instant.</p>';
+  $('plan').innerHTML = D.planning.map(p => `<div class="ligne"><div><b>${h(nom(p.employe_id))}</b> · ${JOURS[p.jour]}<small>${h(p.lieu)} · ${p.debut.replace(':', 'h')} à ${p.fin.replace(':', 'h')}</small></div><button class="x" onclick="supprimer('planning/${p.id}','cet horaire')">✕</button></div>`).join('') || '<p class="aide">Aucun horaire.</p>';
+  $('tch').innerHTML = D.taches.filter(t => String(t.employe_id) === $('t_emp').value).map(t => `<div class="ligne"><div>${h(t.libelle)}<small>${t.jour ? JOURS[t.jour] : 'Tous les jours'}</small></div><button class="x" onclick="supprimer('tache/${t.id}','cette tâche')">✕</button></div>`).join('') || '<p class="aide">Aucune tâche pour cet employé.</p>';
+  const mn = x => { const [a, b] = x.split(':'); return +a * 60 + +b; };
+  $('semaine').innerHTML = actifs().map(e => { const m = D.planning.filter(p => p.employe_id === e.id).reduce((t, p) => t + mn(p.fin) - mn(p.debut), 0), ok = m >= 2100;
+    return `<div class="ligne"><div><b>${h(e.nom)} — prévu par semaine</b><small>objectif 35h</small></div><div class="gros" style="margin:0;color:${ok ? 'var(--vert)' : 'var(--rouge)'}">${dur(m)}</div></div>`; }).join('');
+  const lieux = [...new Set(['Synagogue', 'Chez la fille de Claude', ...D.planning.map(p => p.lieu)])];
+  $('qrbox').innerHTML = lieux.map(l => `<figure><img alt="QR ${h(l)}" src="/admin/pointage/qr.svg?lieu=${encodeURIComponent(l)}&password=${encodeURIComponent(PW)}"><figcaption><b>${h(l)}</b><br>Scanner pour pointer</figcaption></figure>`).join('');
+}
+async function agir(url, body, ok) {
+  try { const r = await api(url, body); if (!r.ok) { toast(r.message || 'Erreur'); return false; } toast(ok || 'Enregistré ✓'); await charger(); return true; } catch (e) { toast(e.message); return false; }
+}
+function supprimer(chemin, quoi) { if (confirm('Supprimer ' + quoi + ' ?')) agir('/admin/pointage/' + chemin + '/supprimer', {}, 'Supprimé'); }
+function majPointage(id, btn) { const r = btn.closest('.ligne'); agir('/admin/pointage/pointage/' + id, { arrivee: r.querySelector('.a').value, depart: r.querySelector('.d').value }); }
+function ajouterPointage() { agir('/admin/pointage/pointage', { employe_id: $('p_emp').value, jour: $('p_jour').value, arrivee: $('p_a').value, depart: $('p_d').value }); }
+function ajouterPlanning() { agir('/admin/pointage/planning', { employe_id: $('pl_emp').value, jour: $('pl_jour').value, lieu: $('pl_lieu').value, debut: $('pl_d').value, fin: $('pl_f').value }); }
+function ajouterTache() { agir('/admin/pointage/tache', { employe_id: $('t_emp').value, jour: $('t_jour').value, libelle: $('t_lib').value }).then(ok => { if (ok) $('t_lib').value = ''; }); }
+function grandLocal() { agir('/admin/pointage/taches-grand-local', { employe_id: $('t_emp').value }, '8 tâches ajoutées ✓'); }
+function ajouterEmploye() { agir('/admin/pointage/employe', { nom: $('e_nom').value, telephone: $('e_tel').value, langue: $('e_langue').value }).then(ok => { if (ok) { $('e_nom').value = ''; $('e_tel').value = ''; } }); }
+function basculer(id) { const e = D.employes.find(x => x.id === id); agir('/admin/pointage/employe', { id, nom: e.nom, telephone: e.telephone, langue: e.langue, actif: !e.actif }); }
+function exporter() { location.href = '/admin/pointage/export.csv?mois=' + encodeURIComponent($('mois_sel').value) + '&password=' + encodeURIComponent(PW); }
+$('mois_sel').addEventListener('change', charger);
+$('t_emp').addEventListener('change', dessiner);
+charger();
+</script>
+</body>
+</html>
