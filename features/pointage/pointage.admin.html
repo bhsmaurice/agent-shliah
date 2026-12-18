@@ -118,7 +118,7 @@
 <script>
 const JOURS = ['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 let PW = '', D = null;
-try { PW = sessionStorage.getItem('pw') || ''; } catch (e) {}
+try { const m = /access=([^&]+)/.exec(location.hash); if (m) { PW = decodeURIComponent(m[1]); sessionStorage.setItem('pw', PW); history.replaceState(null, '', location.pathname); } else PW = sessionStorage.getItem('pw') || ''; } catch (e) {}
 const $ = id => document.getElementById(id);
 const h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dur = m => Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0');
