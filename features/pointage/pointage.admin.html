@@ -82,9 +82,10 @@
   <div class="carte">
     <h2>2. Les horaires prévus</h2>
     <p class="aide">Sert à comparer « prévu » et « réel » dans le mois.</p>
-    <div id="plan"></div>
+    <div id="plan"></div><div id="semaine"></div>
     <details><summary>+ Ajouter un horaire</summary>
       <label>Employé</label><select id="pl_emp"></select>
+      <label>Où ?</label><input id="pl_lieu" list="lieux" value="Synagogue" placeholder="Synagogue, Chez la fille de Claude…"><datalist id="lieux"><option value="Synagogue"><option value="Chez la fille de Claude"></datalist>
       <label>Jour</label><select id="pl_jour"></select>
       <div class="duo"><div><label>De</label><input type="time" id="pl_d" value="08:00"></div><div><label>À</label><input type="time" id="pl_f" value="15:00"></div></div>
       <button class="btn" onclick="ajouterPlanning()">Ajouter</button>
@@ -105,8 +106,8 @@
   </div>
 
   <div class="carte" id="imp">
-    <h2>4. Le QR code à la Shoul</h2>
-    <p class="aide">À imprimer et à coller à l'entrée. Il scanne : WhatsApp s'ouvre avec « Pointer » déjà écrit, il appuie sur envoyer. Même QR pour arriver et pour partir.</p>
+    <h2>4. Les QR codes</h2>
+    <p class="aide">Un QR par endroit : à imprimer et à coller sur place (la Shoul, chez la fille de Claude). Il scanne : WhatsApp s'ouvre avec « Pointer » déjà écrit, il appuie sur envoyer. Même QR pour arriver et pour partir.</p>
     <div class="qr" id="qrbox"></div>
     <button class="btn cl" onclick="window.print()">Imprimer</button>
   </div>
@@ -170,15 +171,19 @@ function dessiner() {
   for (const p of D.pointages) if (p.minutes != null) { const t = tot[p.employe_id] = tot[p.employe_id] || 0; tot[p.employe_id] = t + p.minutes; }
   $('totaux').innerHTML = actifs().map(e => { const r = tot[e.id] || 0, pr = D.prevu_minutes[e.id] || 0, ec = r - pr;
     return `<div class="ligne"><div><b>${h(e.nom)}</b><small>prévu ${dur(pr)}</small></div><div style="text-align:right"><div class="gros" style="margin:0">${dur(r)}</div><small>${ec < 0 ? 'il manque ' : '+ '}${dur(Math.abs(ec))}</small></div></div>`; }).join('');
-  $('pts').innerHTML = D.pointages.map(p => `<div class="ligne" data-id="${p.id}"><div><b>${h(nom(p.employe_id))}</b> · ${h(p.jour.slice(8) + '/' + p.jour.slice(5, 7))}${p.depart ? '' : ' <span class="etat oubli">départ oublié</span>'}<small>${p.depart ? dur(p.minutes) : ''}</small></div>
+  $('pts').innerHTML = D.pointages.map(p => `<div class="ligne" data-id="${p.id}"><div><b>${h(nom(p.employe_id))}</b> · ${h(p.jour.slice(8) + '/' + p.jour.slice(5, 7))}${p.depart ? '' : ' <span class="etat oubli">départ oublié</span>'}<small>${h(p.lieu || '')}${p.depart ? ' · ' + dur(p.minutes) : ''}</small></div>
     <div><input type="time" value="${p.arrivee}" class="a" style="width:105px;display:inline-block"> → <input type="time" value="${p.depart || ''}" class="d" style="width:105px;display:inline-block">
     <button class="mini" onclick="majPointage(${p.id}, this)">OK</button><button class="x" onclick="supprimer('pointage/${p.id}','ce pointage')">✕</button></div></div>`).join('') || '<p class="aide">Aucun pointage ce mois-ci.</p>';
 
   // ── Réglages
   $('emps').innerHTML = D.employes.map(e => `<div class="ligne"><div><b>${h(e.nom)}</b>${e.actif ? '' : ' (désactivé)'}<small>WhatsApp ${h(e.telephone)} · messages en ${e.langue === 'fr' ? 'français' : 'anglais'}</small></div><button class="mini" onclick="basculer(${e.id})">${e.actif ? 'Désactiver' : 'Réactiver'}</button></div>`).join('') || '<p class="aide">Personne pour l\'instant.</p>';
-  $('plan').innerHTML = D.planning.map(p => `<div class="ligne"><div><b>${h(nom(p.employe_id))}</b> · ${JOURS[p.jour]}<small>${p.debut.replace(':', 'h')} à ${p.fin.replace(':', 'h')}</small></div><button class="x" onclick="supprimer('planning/${p.id}','cet horaire')">✕</button></div>`).join('') || '<p class="aide">Aucun horaire.</p>';
+  $('plan').innerHTML = D.planning.map(p => `<div class="ligne"><div><b>${h(nom(p.employe_id))}</b> · ${JOURS[p.jour]}<small>${h(p.lieu)} · ${p.debut.replace(':', 'h')} à ${p.fin.replace(':', 'h')}</small></div><button class="x" onclick="supprimer('planning/${p.id}','cet horaire')">✕</button></div>`).join('') || '<p class="aide">Aucun horaire.</p>';
   $('tch').innerHTML = D.taches.filter(t => String(t.employe_id) === $('t_emp').value).map(t => `<div class="ligne"><div>${h(t.libelle)}<small>${t.jour ? JOURS[t.jour] : 'Tous les jours'}</small></div><button class="x" onclick="supprimer('tache/${t.id}','cette tâche')">✕</button></div>`).join('') || '<p class="aide">Aucune tâche pour cet employé.</p>';
-  $('qrbox').innerHTML = `<figure><img alt="QR" src="/admin/pointage/qr.svg?lieu=Synagogue&password=${encodeURIComponent(PW)}"><figcaption><b>À l'entrée de la Shoul</b><br>Scanner pour pointer</figcaption></figure>`;
+  const mn = x => { const [a, b] = x.split(':'); return +a * 60 + +b; };
+  $('semaine').innerHTML = actifs().map(e => { const m = D.planning.filter(p => p.employe_id === e.id).reduce((t, p) => t + mn(p.fin) - mn(p.debut), 0), ok = m >= 2100;
+    return `<div class="ligne"><div><b>${h(e.nom)} — prévu par semaine</b><small>objectif 35h</small></div><div class="gros" style="margin:0;color:${ok ? 'var(--vert)' : 'var(--rouge)'}">${dur(m)}</div></div>`; }).join('');
+  const lieux = [...new Set(['Synagogue', 'Chez la fille de Claude', ...D.planning.map(p => p.lieu)])];
+  $('qrbox').innerHTML = lieux.map(l => `<figure><img alt="QR ${h(l)}" src="/admin/pointage/qr.svg?lieu=${encodeURIComponent(l)}&password=${encodeURIComponent(PW)}"><figcaption><b>${h(l)}</b><br>Scanner pour pointer</figcaption></figure>`).join('');
 }
 async function agir(url, body, ok) {
   try { const r = await api(url, body); if (!r.ok) { toast(r.message || 'Erreur'); return false; } toast(ok || 'Enregistré ✓'); await charger(); return true; } catch (e) { toast(e.message); return false; }
@@ -186,7 +191,7 @@ async function agir(url, body, ok) {
 function supprimer(chemin, quoi) { if (confirm('Supprimer ' + quoi + ' ?')) agir('/admin/pointage/' + chemin + '/supprimer', {}, 'Supprimé'); }
 function majPointage(id, btn) { const r = btn.closest('.ligne'); agir('/admin/pointage/pointage/' + id, { arrivee: r.querySelector('.a').value, depart: r.querySelector('.d').value }); }
 function ajouterPointage() { agir('/admin/pointage/pointage', { employe_id: $('p_emp').value, jour: $('p_jour').value, arrivee: $('p_a').value, depart: $('p_d').value }); }
-function ajouterPlanning() { agir('/admin/pointage/planning', { employe_id: $('pl_emp').value, jour: $('pl_jour').value, debut: $('pl_d').value, fin: $('pl_f').value }); }
+function ajouterPlanning() { agir('/admin/pointage/planning', { employe_id: $('pl_emp').value, jour: $('pl_jour').value, lieu: $('pl_lieu').value, debut: $('pl_d').value, fin: $('pl_f').value }); }
 function ajouterTache() { agir('/admin/pointage/tache', { employe_id: $('t_emp').value, jour: $('t_jour').value, libelle: $('t_lib').value }).then(ok => { if (ok) $('t_lib').value = ''; }); }
 function grandLocal() { agir('/admin/pointage/taches-grand-local', { employe_id: $('t_emp').value }, '8 tâches ajoutées ✓'); }
 function ajouterEmploye() { agir('/admin/pointage/employe', { nom: $('e_nom').value, telephone: $('e_tel').value, langue: $('e_langue').value }).then(ok => { if (ok) { $('e_nom').value = ''; $('e_tel').value = ''; } }); }
