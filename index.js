@@ -1775,6 +1775,8 @@ app.post('/webhook', async (req, res) => {
       if (await posts.handleText(from, text)) return;
       // SMS — mot-clé « sms » (admin)
       if (await smsBot.handleText(from, text)) return;
+      // POINTAGE — l'employée de ménage (« arrivée », « départ », « fait 1 3 ») ; admin : « heures »
+      if (await pointage.handleText(from, text)) return;
       // MON CARNET — « tâche … », « mes tâches », « fait 2 », « résumé » (admin)
       if (await taches.handleText(from, text)) return;
       // RADIO — lien YouTube (admin) → musique sur la web radio + clip
@@ -3501,6 +3503,8 @@ const newsletter = require('./features/newsletter/newsletter.server').init({ app
 // RADIO — envoyer une musique sur la web radio depuis WhatsApp : voir features/radio/
 const radio = require('./features/radio/radio.bot').init({ app, pool, sendWhatsApp, isAdmin: isAuthorizedAdminCerfa, adminPassword: ADMIN_PASSWORD, whatsappToken: WHATSAPP_TOKEN, phoneNumberId: PHONE_NUMBER_ID });
 const taches = require('./features/taches/taches.bot').init({ app, pool, sendWhatsApp, envoyerEmail, isAdmin: isAuthorizedAdminCerfa, adminPassword: ADMIN_PASSWORD, adminPhone: ADMIN_PHONE, anthropicKey: ANTHROPIC_API_KEY, whatsappToken: WHATSAPP_TOKEN, phoneNumberId: PHONE_NUMBER_ID });
+// POINTAGE — horaires, planning et tâches de ménage de l'employée : voir features/pointage/
+const pointage = require('./features/pointage/pointage.bot').init({ app, pool, sendWhatsApp, isAdmin: isAuthorizedAdminCerfa, adminPassword: ADMIN_PASSWORD });
 require('./features/pin/pin.server').init({ app, pool, adminPassword: ADMIN_PASSWORD, sendWhatsApp, adminPhone: ADMIN_PHONE });
 // SMS (SMSFactor) — page /admin/sms, commande WhatsApp « sms », secours, réponses : voir features/sms/
 async function repondreParSMS(phone, text) {

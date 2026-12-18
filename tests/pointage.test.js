@@ -1,0 +1,30 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert/strict');
+const { _test: P } = require('../features/pointage/pointage.bot');
+
+test('Commandes de l\'employée', () => {
+  assert.equal(P.parseCommande('Arrivée').cmd, 'arrivee');
+  assert.equal(P.parseCommande("J'arrive !").cmd, 'arrivee');
+  assert.equal(P.parseCommande('Départ').cmd, 'depart');
+  assert.equal(P.parseCommande('je pars').cmd, 'depart');
+  assert.deepEqual(P.parseCommande('Pointer synagogue'), { cmd: 'pointer', lieu: 'Synagogue' });
+  assert.equal(P.parseCommande('Pointer chez Mme Cohen').lieu, 'Chez Mme Cohen');
+  assert.equal(P.parseCommande('pointer').lieu, null);
+  assert.deepEqual(P.parseCommande('fait 1 et 3').numeros, [1, 3]);
+  assert.equal(P.parseCommande('fait tout').tout, true);
+  assert.equal(P.parseCommande('fait'), null);
+  assert.equal(P.parseCommande('tâches').cmd, 'taches');
+  assert.equal(P.parseCommande('planning').cmd, 'planning');
+  assert.equal(P.parseCommande('heures').cmd, 'heures');
+  assert.equal(P.parseCommande('qu\'est-ce que je dois faire ?'), null);
+});
+
+test('Durées, jours et numéros', () => {
+  assert.equal(P.duree(125), '2h05');
+  assert.equal(P.duree(0), '0h00');
+  assert.equal(P.jourSemaine('2026-12-18'), 5); // vendredi
+  assert.equal(P.jourSemaine('2026-12-20'), 7); // dimanche
+  assert.equal(P.tel9('+33 6 12 34 56 78'), '612345678');
+  assert.equal(P.tel9('0612345678'), '612345678');
+  assert.equal(P.minHHMM('08:30'), 510);
+});
