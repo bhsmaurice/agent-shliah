@@ -193,6 +193,7 @@ function routes() {
 
   app.get('/admin/pointage/data', garde(async (req, res) => {
     const mois = /^\d{4}-\d{2}$/.test(req.query.mois || '') ? req.query.mois : aujourdhui().slice(0, 7);
+    const faitesR = await pool.query('SELECT employe_id, tache_id FROM pointage_taches_faites WHERE jour=$1', [aujourdhui()]);
     const [emps, plan, taches, pts] = await Promise.all([
       pool.query('SELECT * FROM pointage_employes ORDER BY actif DESC, nom'),
       pool.query('SELECT * FROM pointage_planning ORDER BY employe_id, jour, debut'),
@@ -210,7 +211,7 @@ function routes() {
       for (let d = 1; d <= nbJours; d++) if (jourSemaine(`${mois}-${pad(d)}`) === p.jour) n++;
       prevu[p.employe_id] = (prevu[p.employe_id] || 0) + n * Math.max(0, minHHMM(p.fin) - minHHMM(p.debut));
     }
-    res.json({ ok: true, mois, aujourdhui: aujourdhui(), bot: BOT_WA, employes: emps.rows, planning: plan.rows, taches: taches.rows, pointages: pts.rows, prevu_minutes: prevu });
+    res.json({ ok: true, mois, aujourdhui: aujourdhui(), bot: BOT_WA, employes: emps.rows, planning: plan.rows, taches: taches.rows, pointages: pts.rows, prevu_minutes: prevu, faites: faitesR.rows });
   }));
   app.post('/admin/pointage/employe', garde(async (req, res) => {
     const b = req.body || {}, nom = String(b.nom || '').trim().slice(0, 80), tel = String(b.telephone || '').replace(/\D/g, '');
