@@ -152,11 +152,54 @@ const AIDE = {
   en: '*Simple commands*\n• I\'m here — when you arrive\n• I\'m going — when you leave\n• tasks — today\'s list\n• done 1 3 — mark tasks finished (or: done all)\n• schedule — your hours\n• hours — your total this month',
 };
 
+async function appliquerPlanningType(empId) {
+  await ctx.pool.query('DELETE FROM pointage_planning WHERE employe_id=$1', [empId]);
+  for (const [j, lieu, d, f] of PLANNING_TYPE) await ctx.pool.query('INSERT INTO pointage_planning (employe_id, jour, lieu, debut, fin) VALUES ($1,$2,$3,$4,$5)', [empId, j, lieu, d, f]);
+}
+async function ajouterTachesGrandLocal(empId) {
+  for (const t of TACHES_GRAND_LOCAL) await ctx.pool.query('INSERT INTO pointage_taches (employe_id, jour, lieu, libelle) SELECT $1, NULL, NULL, $2 WHERE NOT EXISTS (SELECT 1 FROM pointage_taches WHERE employe_id=$1 AND libelle=$2 AND actif=true)', [empId, t]);
+}
+
+// ─── Levi écrit au bot (pas besoin de la page admin) ─────────
+const AIDE_ADMIN = '*Ménage — commandes simples*\n• *employé Sam 06 12 34 56 78* → ajoute l\'employé, son planning de 35 h et ses 8 tâches\n• *ménage* → qui est là aujourd\'hui, tâches faites\n• *heures* → total du mois\n• *planning ménage* → le planning de la semaine';
+async function adminTexte(from, texte) {
+  const t = sansAccents(texte).replace(/[’‘`]/g, "'").trim();
+  let m;
+  if ((m = /^(employe|employee|ajouter employe|nouvel employe|nouvelle employee)\s+([^\d+]+?)\s+(\+?[\d ().-]{9,})$/.exec(t))) {
+    const nom = texte.trim().replace(/^\S+\s+(?:employ[ée]e?\s+)?/i, '').replace(/\s+\+?[\d ().-]{9,}$/, '').trim().slice(0, 60) || m[2];
+    let tel = m[3].replace(/\D/g, ''); if (tel.length === 10 && tel[0] === '0') tel = '33' + tel.slice(1);
+    const r = await ctx.pool.query(`INSERT INTO pointage_employes (nom, telephone, langue) VALUES ($1,$2,'en') ON CONFLICT (telephone) DO UPDATE SET nom=$1, actif=true RETURNING id`, [nom, tel]);
+    await appliquerPlanningType(r.rows[0].id); await ajouterTachesGrandLocal(r.rows[0].id);
+    await ctx.sendWhatsApp(from, `✅ ${nom} est ajouté (WhatsApp ${tel}).\n• Planning de 35 h en place\n• 8 tâches du grand local en place\n• Ses messages seront en anglais simple\n\nIl lui suffit d'écrire « I'm here » au bot. Tape *planning ménage* pour voir le planning.`);
+    return true;
+  }
+  if (/^(menage|pointage|menage aide)$/.test(t)) {
+    const r = await ctx.pool.query('SELECT * FROM pointage_employes WHERE actif=true ORDER BY nom');
+    if (!r.rows.length) return await ctx.sendWhatsApp(from, `Personne n'est encore ajouté.\n\n${AIDE_ADMIN}`), true;
+    const iso = aujourdhui(), lignes = [];
+    for (const e of r.rows) {
+      const p = await ctx.pool.query('SELECT * FROM pointage_pointages WHERE employe_id=$1 AND jour=$2 ORDER BY arrivee', [e.id, iso]);
+      const dernier = p.rows[p.rows.length - 1], taches = await tachesDuJour(e, iso), faites = taches.filter(x => x.fait).length;
+      const etat = !dernier ? '⚪ pas encore arrivé' : !dernier.depart ? `🟢 là depuis ${heureL(dernier.arrivee, 'fr')} (${dernier.lieu})` : `🔴 parti à ${heureL(dernier.depart, 'fr')}`;
+      lignes.push(`*${e.nom}* : ${etat}\nTâches : ${faites}/${taches.length}`);
+    }
+    await ctx.sendWhatsApp(from, `🧹 *Ménage aujourd'hui*\n\n${lignes.join('\n\n')}\n\n_${AIDE_ADMIN.split('\n').slice(1).join('\n')}_`);
+    return true;
+  }
+  if (/^planning (menage|pointage)$/.test(t)) {
+    const l = ['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+    await ctx.sendWhatsApp(from, '📅 *Planning type (35 h)*\n' + PLANNING_TYPE.map(([j, lieu, d, f]) => `• ${l[j]} ${d.replace(':', 'h')}–${f.replace(':', 'h')} (${lieu})`).join('\n'));
+    return true;
+  }
+  return false;
+}
+
 // ─── Entrée WhatsApp ──────────────────────────────────────────
 async function handleText(from, texte) {
   try {
     const emp = await employeParTel(from);
     if (!emp) {
+      if (ctx.isAdmin(from) && await adminTexte(from, texte)) return true;
       // Levi : « heures » → totaux du mois
       if (ctx.isAdmin(from) && /^heures( m[ée]nage)?$/i.test(String(texte).trim())) {
         const mois = aujourdhui().slice(0, 7), r = await ctx.pool.query('SELECT * FROM pointage_employes WHERE actif=true ORDER BY nom');
