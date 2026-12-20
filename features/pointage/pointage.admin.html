@@ -42,13 +42,14 @@
   details { margin-top:6px; } summary { cursor:pointer; font-weight:600; color:var(--bleu); padding:8px 0; }
   #msg { position:fixed; bottom:14px; left:14px; right:14px; background:var(--bleu); color:#fff; padding:12px; border-radius:12px; display:none; text-align:center; z-index:9; }
   @media print { header, nav, .carte:not(#imp) { display:none !important; } }
+  #planhebdo td { padding:9px 6px; border-bottom:1px solid #e5e7eb; vertical-align:top; } #planhebdo tr:last-child td { border-bottom:0; }
 </style>
 </head>
 <body>
 <header><h1>🕒 Pointage</h1><a href="/admin">← Retour à l'admin</a></header>
 <main>
 
-<div id="auj" class="page"><div id="demarrage"></div><div id="cartes"></div></div>
+<div id="auj" class="page"><div id="demarrage"></div><div id="planhebdo"></div><div id="cartes"></div></div>
 
 <details class="gd"><summary>Les heures du mois</summary><div id="mois" class="page">
   <div class="carte">
@@ -154,6 +155,15 @@ function dessiner() {
   $('pl_jour').innerHTML = [1, 2, 3, 4, 5, 6, 7].map(j => `<option value="${j}">${JOURS[j]}</option>`).join('');
   $('t_jour').innerHTML = '<option value="">Tous les jours</option>' + [1, 2, 3, 4, 5, 6, 7].map(j => `<option value="${j}">${JOURS[j]}</option>`).join('');
 
+  const _pe = actifs()[0];
+  const _lignes = _pe ? [1,2,3,4,5,6,7].map(j => {
+    const ps = D.planning.filter(p => p.employe_id === _pe.id && p.jour === j).sort((a, b) => a.debut.localeCompare(b.debut));
+    const souple = (j === 3 || j === 4) && ps.length ? ' <small>(peut changer)</small>' : '';
+    const lieu = ps.length ? [...new Set(ps.map(p => p.lieu))].join(' puis ') : 'Repos';
+    const hor = ps.map(p => p.debut.replace(':', 'h') + ' – ' + p.fin.replace(':', 'h')).join(' puis ') || '–';
+    return `<tr><td><b>${JOURS[j]}</b></td><td>${h(lieu)}${souple}</td><td>${hor}</td></tr>`;
+  }).join('') : '';
+  $('planhebdo').innerHTML = _pe ? `<div class="carte"><h2>Planning de la semaine</h2><table style="width:100%;border-collapse:collapse;font-size:16px"><tbody>${_lignes}</tbody></table><p class="aide">Mercredi et jeudi peuvent s'inverser. Le lieu est confirmé la veille.</p></div>` : '';
   $('demarrage').innerHTML = actifs().length ? '' : `<div class="carte"><h2>Bienvenue 👋 — 3 étapes, c'est tout</h2>
     <div class="etape"><b class="n">1</b><div><b>Écris son prénom et son numéro WhatsApp</b><label>Prénom</label><input id="d_nom" placeholder="Ex. : Sam"><label>Numéro WhatsApp</label><input id="d_tel" placeholder="06 12 34 56 78" inputmode="tel"></div></div>
     <div class="etape"><b class="n">2</b><div><b>Appuie sur le bouton</b><br><small>Je mets tout seul son planning de 35 h et ses 8 tâches.</small><button class="btn" onclick="demarrer()">✅ Ajouter l'employé</button></div></div>
