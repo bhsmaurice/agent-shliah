@@ -226,9 +226,10 @@ function routes() {
     if (!nom || tel.length < 9) return res.json({ ok: false, message: 'Nom et téléphone (ex. 33612345678) obligatoires' });
     const num = tel.length === 10 && tel[0] === '0' ? '33' + tel.slice(1) : tel;
     const langue = b.langue === 'fr' ? 'fr' : 'en';
+    let id = b.id;
     if (b.id) await pool.query('UPDATE pointage_employes SET nom=$2, telephone=$3, actif=$4, langue=$5 WHERE id=$1', [b.id, nom, num, b.actif !== false, langue]);
-    else await pool.query('INSERT INTO pointage_employes (nom, telephone, langue) VALUES ($1,$2,$3) ON CONFLICT (telephone) DO UPDATE SET nom=$1, actif=true, langue=$3', [nom, num, langue]);
-    res.json({ ok: true });
+    else id = (await pool.query('INSERT INTO pointage_employes (nom, telephone, langue) VALUES ($1,$2,$3) ON CONFLICT (telephone) DO UPDATE SET nom=$1, actif=true, langue=$3 RETURNING id', [nom, num, langue])).rows[0].id;
+    res.json({ ok: true, id });
   }));
   app.post('/admin/pointage/planning', garde(async (req, res) => {
     const b = req.body || {}, d = hhmm(b.debut), f = hhmm(b.fin), j = +b.jour;

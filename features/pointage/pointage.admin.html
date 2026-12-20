@@ -14,7 +14,12 @@
   nav button { flex:1; padding:14px 6px; border:0; background:none; font:inherit; font-weight:600; color:#778; border-bottom:4px solid transparent; cursor:pointer; }
   nav button.on { color:var(--bleu); border-bottom-color:var(--or); }
   main { max-width:760px; margin:0 auto; padding:14px; }
-  .page { display:none; } .page.on { display:block; }
+  .page { display:block; }
+  details.gd { background:#fff; border-radius:16px; margin-bottom:14px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+  details.gd > summary { padding:18px; font-size:19px; font-weight:700; color:var(--bleu); cursor:pointer; list-style:none; }
+  details.gd > summary::before { content:"▶ "; font-size:14px; } details.gd[open] > summary::before { content:"▼ "; }
+  details.gd > div { padding:0 6px 6px; }
+  .etape { display:flex; gap:12px; align-items:flex-start; margin:14px 0; } .etape b.n { background:var(--bleu); color:#fff; width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; flex:none; font-size:18px; }
   .carte { background:#fff; border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
   .carte h2 { margin:0 0 4px; font-size:20px; color:var(--bleu); }
   .gros { font-size:34px; font-weight:700; color:var(--bleu); margin:6px 0; }
@@ -37,16 +42,16 @@
   details { margin-top:6px; } summary { cursor:pointer; font-weight:600; color:var(--bleu); padding:8px 0; }
   #msg { position:fixed; bottom:14px; left:14px; right:14px; background:var(--bleu); color:#fff; padding:12px; border-radius:12px; display:none; text-align:center; z-index:9; }
   @media print { header, nav, .carte:not(#imp) { display:none !important; } }
+  #planhebdo td { padding:9px 6px; border-bottom:1px solid #e5e7eb; vertical-align:top; } #planhebdo tr:last-child td { border-bottom:0; }
 </style>
 </head>
 <body>
 <header><h1>🕒 Pointage</h1><a href="/admin">← Retour à l'admin</a></header>
-<nav><button class="on" data-p="auj">Aujourd'hui</button><button data-p="mois">Le mois</button><button data-p="reg">Réglages</button></nav>
 <main>
 
-<div id="auj" class="page on"><div id="cartes"></div></div>
+<div id="auj" class="page"><div id="demarrage"></div><div id="planhebdo"></div><div id="cartes"></div></div>
 
-<div id="mois" class="page">
+<details class="gd"><summary>Les heures du mois</summary><div id="mois" class="page">
   <div class="carte">
     <h2>Heures du mois</h2>
     <label>Quel mois ?</label><input type="month" id="mois_sel">
@@ -64,11 +69,11 @@
       <button class="btn" onclick="ajouterPointage()">Ajouter</button>
     </details>
   </div>
-</div>
+</div></details>
 
-<div id="reg" class="page">
+<details class="gd"><summary>Modifier (planning, tâches, QR codes)</summary><div id="reg" class="page">
   <div class="carte">
-    <h2>1. L'employé</h2>
+    <h2>L'employé</h2>
     <p class="aide">Il écrit au bot depuis ce numéro WhatsApp. Seuls les numéros ajoutés ici peuvent pointer.</p>
     <div id="emps"></div>
     <details><summary>+ Ajouter un employé</summary>
@@ -80,7 +85,7 @@
   </div>
 
   <div class="carte">
-    <h2>2. Les horaires prévus</h2>
+    <h2>Les horaires</h2>
     <p class="aide">Sert à comparer « prévu » et « réel » dans le mois.</p>
     <button class="btn" onclick="planningType()">⚡ Mettre le planning type de 35 h</button>
     <p class="aide">Lun 11h–16h30 · Mar 8h30–13h (Chez Claude) · Mer et Jeu 11h–17h · Ven 8h30–12h30 (Chez Claude) + 13h30–16h · Sam 10h30–17h. Il remplace les horaires de l'employé choisi ci-dessous.</p>
@@ -96,7 +101,7 @@
   </div>
 
   <div class="carte">
-    <h2>3. Les tâches de ménage</h2>
+    <h2>Les tâches de ménage</h2>
     <p class="aide">Il les reçoit en arrivant et les coche sur WhatsApp.</p>
     <label>Pour quel employé ?</label><select id="t_emp"></select>
     <button class="btn" onclick="grandLocal()">⚡ Ajouter les 8 tâches du grand local (en anglais)</button>
@@ -109,12 +114,12 @@
   </div>
 
   <div class="carte" id="imp">
-    <h2>4. Les QR codes</h2>
-    <p class="aide">Un QR par endroit : à imprimer et à coller sur place (la Shoul, chez la fille de Claude). Il scanne : WhatsApp s'ouvre avec « Pointer » déjà écrit, il appuie sur envoyer. Même QR pour arriver et pour partir.</p>
+    <h2>Les QR codes à imprimer</h2>
+    <p class="aide">Un QR par endroit : à imprimer et à coller sur place (Beth Habad, chez Claude). Il scanne : WhatsApp s'ouvre avec « Pointer » déjà écrit, il appuie sur envoyer. Même QR pour arriver et pour partir.</p>
     <div class="qr" id="qrbox"></div>
     <button class="btn cl" onclick="window.print()">Imprimer</button>
   </div>
-</div>
+</div></details>
 
 </main>
 <div id="msg"></div>
@@ -132,10 +137,6 @@ async function api(url, body) {
   if (r.status === 401) { PW = ''; try { sessionStorage.removeItem('pw'); } catch (e) {} throw new Error('Mot de passe incorrect'); }
   return r.json();
 }
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-  document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === b.dataset.p));
-});
 async function charger() {
   if (!PW) PW = prompt('Mot de passe admin') || '';
   try {
@@ -154,6 +155,19 @@ function dessiner() {
   $('pl_jour').innerHTML = [1, 2, 3, 4, 5, 6, 7].map(j => `<option value="${j}">${JOURS[j]}</option>`).join('');
   $('t_jour').innerHTML = '<option value="">Tous les jours</option>' + [1, 2, 3, 4, 5, 6, 7].map(j => `<option value="${j}">${JOURS[j]}</option>`).join('');
 
+  const _pe = actifs()[0];
+  const _lignes = _pe ? [1,2,3,4,5,6,7].map(j => {
+    const ps = D.planning.filter(p => p.employe_id === _pe.id && p.jour === j).sort((a, b) => a.debut.localeCompare(b.debut));
+    const souple = (j === 3 || j === 4) && ps.length ? ' <small>(peut changer)</small>' : '';
+    const lieu = ps.length ? [...new Set(ps.map(p => p.lieu))].join(' puis ') : 'Repos';
+    const hor = ps.map(p => p.debut.replace(':', 'h') + ' – ' + p.fin.replace(':', 'h')).join(' puis ') || '–';
+    return `<tr><td><b>${JOURS[j]}</b></td><td>${h(lieu)}${souple}</td><td>${hor}</td></tr>`;
+  }).join('') : '';
+  $('planhebdo').innerHTML = _pe ? `<div class="carte"><h2>Planning de la semaine</h2><table style="width:100%;border-collapse:collapse;font-size:16px"><tbody>${_lignes}</tbody></table><p class="aide">Mercredi et jeudi peuvent s'inverser. Le lieu est confirmé la veille.</p></div>` : '';
+  $('demarrage').innerHTML = actifs().length ? '' : `<div class="carte"><h2>Bienvenue 👋 — 3 étapes, c'est tout</h2>
+    <div class="etape"><b class="n">1</b><div><b>Écris son prénom et son numéro WhatsApp</b><label>Prénom</label><input id="d_nom" placeholder="Ex. : Sam"><label>Numéro WhatsApp</label><input id="d_tel" placeholder="06 12 34 56 78" inputmode="tel"></div></div>
+    <div class="etape"><b class="n">2</b><div><b>Appuie sur le bouton</b><br><small>Je mets tout seul son planning de 35 h et ses 8 tâches.</small><button class="btn" onclick="demarrer()">✅ Ajouter l'employé</button></div></div>
+    <div class="etape"><b class="n">3</b><div><b>Imprime les QR codes</b><br><small>Dans « Modifier », en bas de la page.</small></div></div></div>`;
   // ── Aujourd'hui : une grande carte par employé
   const auj = D.aujourdhui, jsem = ((new Date(auj + 'T12:00:00Z').getUTCDay() + 6) % 7) + 1;
   $('cartes').innerHTML = actifs().map(e => {
@@ -167,7 +181,7 @@ function dessiner() {
     return `<div class="carte"><h2>${h(e.nom)}</h2>${etat}<div class="gros">${gros}</div>
       <b>Tâches : ${nf} sur ${taches.length}</b><div class="barre"><i style="width:${taches.length ? Math.round(100 * nf / taches.length) : 0}%"></i></div>
       <ul class="l">${taches.map(t => `<li>${faites.has(t.id) ? '<span class="ok">✅</span>' : '<span class="att">⬜</span>'} ${h(t.libelle)}</li>`).join('') || '<li class="att">Aucune tâche prévue — va dans Réglages.</li>'}</ul></div>`;
-  }).join('') || '<div class="carte"><h2>Bienvenue 👋</h2><p class="aide">Commence par l\'onglet <b>Réglages</b> : ajoute ton employé, ses tâches, puis imprime le QR code.</p></div>';
+  }).join('') ;
 
   // ── Mois
   const tot = {};
@@ -193,6 +207,17 @@ async function agir(url, body, ok) {
 }
 function supprimer(chemin, quoi) { if (confirm('Supprimer ' + quoi + ' ?')) agir('/admin/pointage/' + chemin + '/supprimer', {}, 'Supprimé'); }
 function majPointage(id, btn) { const r = btn.closest('.ligne'); agir('/admin/pointage/pointage/' + id, { arrivee: r.querySelector('.a').value, depart: r.querySelector('.d').value }); }
+async function demarrer() {
+  const nom = $('d_nom').value.trim(), tel = $('d_tel').value.trim();
+  if (!nom || !tel) return toast('Écris le prénom et le numéro');
+  try {
+    const r = await api('/admin/pointage/employe', { nom, telephone: tel, langue: 'en' });
+    if (!r.ok) return toast(r.message || 'Erreur');
+    await api('/admin/pointage/planning-type', { employe_id: r.id });
+    await api('/admin/pointage/taches-grand-local', { employe_id: r.id });
+    toast('✅ ' + nom + ' est prêt !'); await charger();
+  } catch (e) { toast(e.message); }
+}
 function ajouterPointage() { agir('/admin/pointage/pointage', { employe_id: $('p_emp').value, jour: $('p_jour').value, arrivee: $('p_a').value, depart: $('p_d').value }); }
 function ajouterPlanning() { agir('/admin/pointage/planning', { employe_id: $('pl_emp').value, jour: $('pl_jour').value, lieu: $('pl_lieu').value, debut: $('pl_d').value, fin: $('pl_f').value }); }
 function ajouterTache() { agir('/admin/pointage/tache', { employe_id: $('t_emp').value, jour: $('t_jour').value, libelle: $('t_lib').value }).then(ok => { if (ok) $('t_lib').value = ''; }); }
