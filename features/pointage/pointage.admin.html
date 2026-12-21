@@ -49,6 +49,10 @@
   .t1 { background:#1f6fb5; } .t2 { background:#1f8a4c; } .t3 { background:#c77d12; } .t4 { background:#7a4fb0; } .t5 { background:#555d6e; }
   .retour { display:block; width:100%; border:0; background:#fff; color:var(--bleu); font:inherit; font-size:18px; font-weight:700; padding:16px; border-radius:14px; margin-bottom:14px; box-shadow:0 1px 4px rgba(0,0,0,.1); cursor:pointer; }
   .vue { display:none; } .vue.on { display:block; }
+  .cases { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:6px 0 14px; }
+  .case { border:0; border-radius:16px; padding:12px 4px; min-height:104px; color:#fff; font:inherit; font-size:14px; font-weight:700; line-height:1.15; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; box-shadow:0 2px 5px rgba(0,0,0,.15); }
+  .case span { font-size:38px; line-height:1; }
+  .c-bleu { background:#1f6fb5; } .c-vert { background:#1f8a4c; } .c-orange { background:#c77d12; } .c-violet { background:#7a4fb0; }
 </style>
 </head>
 <body>
@@ -133,10 +137,11 @@
     <label>Quand ?</label><select id="t_jour"></select>
     <div id="props" style="margin-top:12px"></div>
     <div style="margin-top:18px;padding-top:14px;border-top:2px dashed #dde">
-      <b style="font-size:19px">➕ Une autre tâche</b>
-      <p class="aide">Écris en français. Je la mets en anglais pour lui.</p>
-      <input id="t_lib" placeholder="Ex. : Vérifier le papier WC" style="font-size:19px">
-      <button class="btn" onclick="ajouterTache()" style="font-size:20px;padding:16px;margin-top:10px">✅ Ajouter cette tâche</button>
+      <b style="font-size:19px">➕ Créer une nouvelle case</b>
+      <p class="aide">Écris en français. Je la mets en anglais. Elle apparaît en violet : tu la touches pour l'ajouter.</p>
+      <input id="t_lib" placeholder="Ex. : Arroser les plantes" style="font-size:19px">
+      <button class="btn" onclick="nouvelleCase()" style="font-size:20px;padding:16px;margin-top:10px">➕ Créer la case</button>
+      <div id="mes_cases"></div>
     </div>
   </div>
   <div class="carte">
@@ -229,8 +234,9 @@ function dessiner() {
   // ── Réglages
   $('emps').innerHTML = D.employes.map(e => `<div class="ligne"><div><b>${h(e.nom)}</b>${e.actif ? '' : ' (désactivé)'}<small>WhatsApp ${h(e.telephone)} · messages en ${e.langue === 'fr' ? 'français' : 'anglais'}</small></div><button class="mini" onclick="basculer(${e.id})">${e.actif ? 'Désactiver' : 'Réactiver'}</button></div>`).join('') || '<p class="aide">Personne pour l\'instant.</p>';
   $('plan').innerHTML = D.planning.map(p => `<div class="ligne"><div><b>${h(nom(p.employe_id))}</b> · ${JOURS[p.jour]}<small>${h(p.lieu)} · ${p.debut.replace(':', 'h')} à ${p.fin.replace(':', 'h')}</small></div><button class="x" onclick="supprimer('planning/${p.id}','cet horaire')">✕</button></div>`).join('') || '<p class="aide">Aucun horaire.</p>';
-  const btn = (p, i) => `<button class="btn" style="font-size:20px;text-align:left;margin-bottom:10px;${p.c ? 'background:#1f6fb5' : ''}" onclick="ajouterProposition(${i})">${p.e} ${p.fr}</button>`;
-  $('props').innerHTML = '<p class="aide" style="margin:0 0 8px"><b style="color:#1f6fb5">🔵 Les classiques</b></p>' + PROPOSITIONS.map((p, i) => p.c ? btn(p, i) : '').join('') + (PROPOSITIONS.some(p => !p.c) ? '<p class="aide" style="margin:10px 0 8px"><b>Autres</b></p>' + PROPOSITIONS.map((p, i) => p.c ? '' : btn(p, i)).join('') : '');
+  $('props').innerHTML = '<div class="cases">' + toutesCases().map((p, i) => `<button class="case c-${p.c}" onclick="ajouterProposition(${i})"><span>${p.e}</span>${p.fr}</button>`).join('') + '</div>' +
+    '<p class="aide"><b style="color:#1f6fb5">Bleu</b> = nettoyer · <b style="color:#c77d12">Orange</b> = vérifier · <b style="color:#1f8a4c">Vert</b> = acheter · <b style="color:#7a4fb0">Violet</b> = tes cases</p>';
+  $('mes_cases').innerHTML = (D.modeles || []).length ? '<p class="aide" style="margin-top:12px">Tes cases :</p>' + D.modeles.map(m => `<div class="ligne"><div>${m.emoji || '⭐'} ${h(m.fr)}</div><button class="x" onclick="supprimer('modele/${m.id}','cette case')">✕</button></div>`).join('') : '';
   $('tch').innerHTML = D.taches.filter(t => String(t.employe_id) === $('t_emp').value).map(t => `<div class="ligne"><div>${h(t.libelle)}<small>${t.jour ? JOURS[t.jour] : 'Tous les jours'}</small></div><button class="x" onclick="supprimer('tache/${t.id}','cette tâche')">✕</button></div>`).join('') || '<p class="aide">Aucune tâche pour cet employé.</p>';
   const mn = x => { const [a, b] = x.split(':'); return +a * 60 + +b; };
   $('semaine').innerHTML = actifs().map(e => { const m = D.planning.filter(p => p.employe_id === e.id).reduce((t, p) => t + mn(p.fin) - mn(p.debut), 0), ok = m >= 2100;
@@ -244,15 +250,32 @@ async function agir(url, body, ok) {
 function supprimer(chemin, quoi) { if (confirm('Supprimer ' + quoi + ' ?')) agir('/admin/pointage/' + chemin + '/supprimer', {}, 'Supprimé'); }
 function majPointage(id, btn) { const r = btn.closest('.ligne'); agir('/admin/pointage/pointage/' + id, { arrivee: r.querySelector('.a').value, depart: r.querySelector('.d').value }); }
 const PROPOSITIONS = [
-  { fr: 'Vérifier les papiers toilettes', en: 'Check the toilet paper in all the toilets', e: '🧻', c: true },
-  { fr: 'Nettoyage cuisine', en: 'Clean the kitchen', e: '🍽', c: true },
-  { fr: 'Nettoyage local', en: 'Clean the main room', e: '🏠', c: true },
-  { fr: 'Nettoyage salle du fond', en: 'Clean the back room', e: '🚪', c: true },
-  { fr: 'Nettoyage extérieur', en: 'Clean the outside', e: '🌿', c: true },
-  { fr: 'Vérifier les poubelles', en: 'Check the trash bins', e: '🗑', c: true },
-  { fr: 'Nettoyage des WC', en: 'Clean the toilets', e: '🚽' },
+  // Nettoyer (bleu)
+  { fr: 'Nettoyage cuisine', en: 'Clean the kitchen', e: '🍽', c: 'bleu' },
+  { fr: 'Nettoyage local', en: 'Clean the main room', e: '🏠', c: 'bleu' },
+  { fr: 'Nettoyage salle du fond', en: 'Clean the back room', e: '🚪', c: 'bleu' },
+  { fr: 'Nettoyage extérieur', en: 'Clean the outside', e: '🌿', c: 'bleu' },
+  { fr: 'Nettoyage des WC', en: 'Clean the toilets', e: '🚽', c: 'bleu' },
+  { fr: 'Laver l\'entrée', en: 'Wash the entrance', e: '🧼', c: 'bleu' },
+  { fr: 'Nettoyer les vitres', en: 'Clean the windows', e: '🪟', c: 'bleu' },
+  { fr: 'Passer le balai', en: 'Sweep the floors', e: '🧹', c: 'bleu' },
+  { fr: 'Passer la serpillière', en: 'Mop the floors', e: '🪣', c: 'bleu' },
+  { fr: 'Nettoyer les bureaux', en: 'Clean the offices', e: '🖥', c: 'bleu' },
+  { fr: 'Ranger les chaises', en: 'Arrange the chairs', e: '🪑', c: 'bleu' },
+  // Vérifier (orange)
+  { fr: 'Vérifier les papiers toilettes', en: 'Check the toilet paper in all the toilets', e: '🧻', c: 'orange' },
+  { fr: 'Vérifier les poubelles', en: 'Check the trash bins', e: '🗑', c: 'orange' },
+  { fr: 'Vérifier le savon', en: 'Check the soap in all the toilets', e: '🫧', c: 'orange' },
+  { fr: 'Parfumer la Shoul', en: 'Make the synagogue smell nice (air freshener)', e: '🌸', c: 'orange' },
+  // Acheter (vert)
+  { fr: 'Acheter sacs poubelles', en: 'Buy trash bags', e: '🛍', c: 'vert' },
+  { fr: 'Acheter produits de nettoyage', en: 'Buy cleaning products', e: '🧴', c: 'vert' },
+  { fr: 'Acheter de l\'eau', en: 'Buy water', e: '💧', c: 'vert' },
+  { fr: 'Acheter papier toilettes', en: 'Buy toilet paper', e: '🛒', c: 'vert' },
+  { fr: 'Acheter parfum d\'ambiance', en: 'Buy air freshener', e: '🌺', c: 'vert' },
 ];
-function ajouterProposition(i) { const p = PROPOSITIONS[i]; agir('/admin/pointage/tache', { employe_id: $('t_emp').value, jour: $('t_jour').value, libelle: p.en }, p.fr + ' ajouté ✓'); }
+function toutesCases() { return PROPOSITIONS.concat((D.modeles || []).map(m => ({ fr: m.fr, en: m.en, e: m.emoji || '⭐', c: 'violet', id: m.id }))); }
+function ajouterProposition(i) { const p = toutesCases()[i]; agir('/admin/pointage/tache', { employe_id: $('t_emp').value, jour: $('t_jour').value, libelle: p.en }, p.fr + ' ajouté ✓'); }
 async function toutSupprimer() {
   const e = $('t_emp').value, liste = D.taches.filter(t => String(t.employe_id) === String(e));
   if (!liste.length) return toast('Aucune tâche à supprimer');
@@ -260,6 +283,7 @@ async function toutSupprimer() {
   for (const t of liste) await api('/admin/pointage/tache/' + t.id + '/supprimer', {});
   toast('Tout est supprimé ✓'); await charger();
 }
+function nouvelleCase() { const t = $('t_lib').value.trim(); if (!t) return toast('Écris la tâche'); agir('/admin/pointage/modele', { fr: t }, 'Case créée ✓').then(ok => { if (ok) $('t_lib').value = ''; }); }
 function voir(id) { document.querySelectorAll('.vue').forEach(v => v.classList.toggle('on', v.id === id)); window.scrollTo(0, 0); }
 async function demarrer() {
   const nom = $('d_nom').value.trim(), tel = $('d_tel').value.trim();
