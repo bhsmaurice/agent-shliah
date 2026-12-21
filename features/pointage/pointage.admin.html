@@ -229,7 +229,8 @@ function dessiner() {
   // ── Réglages
   $('emps').innerHTML = D.employes.map(e => `<div class="ligne"><div><b>${h(e.nom)}</b>${e.actif ? '' : ' (désactivé)'}<small>WhatsApp ${h(e.telephone)} · messages en ${e.langue === 'fr' ? 'français' : 'anglais'}</small></div><button class="mini" onclick="basculer(${e.id})">${e.actif ? 'Désactiver' : 'Réactiver'}</button></div>`).join('') || '<p class="aide">Personne pour l\'instant.</p>';
   $('plan').innerHTML = D.planning.map(p => `<div class="ligne"><div><b>${h(nom(p.employe_id))}</b> · ${JOURS[p.jour]}<small>${h(p.lieu)} · ${p.debut.replace(':', 'h')} à ${p.fin.replace(':', 'h')}</small></div><button class="x" onclick="supprimer('planning/${p.id}','cet horaire')">✕</button></div>`).join('') || '<p class="aide">Aucun horaire.</p>';
-  $('props').innerHTML = PROPOSITIONS.map((p, i) => `<button class="btn" style="font-size:20px;text-align:left;margin-bottom:10px" onclick="ajouterProposition(${i})">${p.e} ${p.fr}</button>`).join('');
+  const btn = (p, i) => `<button class="btn" style="font-size:20px;text-align:left;margin-bottom:10px;${p.c ? 'background:#1f6fb5' : ''}" onclick="ajouterProposition(${i})">${p.e} ${p.fr}</button>`;
+  $('props').innerHTML = '<p class="aide" style="margin:0 0 8px"><b style="color:#1f6fb5">🔵 Les classiques</b></p>' + PROPOSITIONS.map((p, i) => p.c ? btn(p, i) : '').join('') + (PROPOSITIONS.some(p => !p.c) ? '<p class="aide" style="margin:10px 0 8px"><b>Autres</b></p>' + PROPOSITIONS.map((p, i) => p.c ? '' : btn(p, i)).join('') : '');
   $('tch').innerHTML = D.taches.filter(t => String(t.employe_id) === $('t_emp').value).map(t => `<div class="ligne"><div>${h(t.libelle)}<small>${t.jour ? JOURS[t.jour] : 'Tous les jours'}</small></div><button class="x" onclick="supprimer('tache/${t.id}','cette tâche')">✕</button></div>`).join('') || '<p class="aide">Aucune tâche pour cet employé.</p>';
   const mn = x => { const [a, b] = x.split(':'); return +a * 60 + +b; };
   $('semaine').innerHTML = actifs().map(e => { const m = D.planning.filter(p => p.employe_id === e.id).reduce((t, p) => t + mn(p.fin) - mn(p.debut), 0), ok = m >= 2100;
@@ -243,11 +244,13 @@ async function agir(url, body, ok) {
 function supprimer(chemin, quoi) { if (confirm('Supprimer ' + quoi + ' ?')) agir('/admin/pointage/' + chemin + '/supprimer', {}, 'Supprimé'); }
 function majPointage(id, btn) { const r = btn.closest('.ligne'); agir('/admin/pointage/pointage/' + id, { arrivee: r.querySelector('.a').value, depart: r.querySelector('.d').value }); }
 const PROPOSITIONS = [
+  { fr: 'Vérifier les papiers toilettes', en: 'Check the toilet paper in all the toilets', e: '🧻', c: true },
+  { fr: 'Nettoyage cuisine', en: 'Clean the kitchen', e: '🍽', c: true },
+  { fr: 'Nettoyage local', en: 'Clean the main room', e: '🏠', c: true },
+  { fr: 'Nettoyage salle du fond', en: 'Clean the back room', e: '🚪', c: true },
+  { fr: 'Nettoyage extérieur', en: 'Clean the outside', e: '🌿', c: true },
+  { fr: 'Vérifier les poubelles', en: 'Check the trash bins', e: '🗑', c: true },
   { fr: 'Nettoyage des WC', en: 'Clean the toilets', e: '🚽' },
-  { fr: 'Nettoyage de la cuisine', en: 'Clean the kitchen', e: '🍽' },
-  { fr: 'Nettoyage extérieur', en: 'Clean the outside', e: '🌿' },
-  { fr: 'Nettoyage de la salle du fond', en: 'Clean the back room', e: '🚪' },
-  { fr: 'Nettoyage du local', en: 'Clean the main room', e: '🏠' },
 ];
 function ajouterProposition(i) { const p = PROPOSITIONS[i]; agir('/admin/pointage/tache', { employe_id: $('t_emp').value, jour: $('t_jour').value, libelle: p.en }, p.fr + ' ajouté ✓'); }
 async function toutSupprimer() {
