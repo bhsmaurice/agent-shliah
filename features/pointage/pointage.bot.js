@@ -42,14 +42,14 @@ function lieuDepuisTexte(reste) {
   if (!r) return null;
   if (/synagogue|shoul|beth|habad|local/.test(r)) return LIEU_DEFAUT;
   if (/claude/.test(r)) return CLAUDE;
-  return reste.trim().replace(/^(chez|a|au|à)\s+/i, 'Chez ').slice(0, 60);
+  return null;
 }
 function parseCommande(texte) {
   const t = sansAccents(texte).replace(/[’‘`]/g, "'").replace(/[!.?]+$/g, '');
   const brut = texte.trim(), reste = m => brut.slice(Math.max(0, brut.length - m[m.length - 1].length));
   let m;
   if ((m = /^(pointer|pointage)\b\s*(.*)$/.exec(t))) return { cmd: 'pointer', lieu: lieuDepuisTexte(reste(m)) };
-  if ((m = /^(arrivee|j'?arrive|arrive|je suis arrivee|debut|start|i'?m here|im here|i am here|here|i'?m arrived|i'?ve arrived|i arrived|arrived|i start|good morning)\b\s*(.*)$/.exec(t))) return { cmd: 'arrivee', lieu: lieuDepuisTexte(reste(m)) };
+  if ((m = /^(arrivee|j'?arrive|arrive|je suis arrivee|debut|start|i'?m here|im here|i am here|here|i'?m coming|im coming|i am coming|coming|i came|i have come|i'?ve come|i'?m arriving|arriving|i'?m at work|i'?m at beth habad|i'?m at the synagogue|i'?m arrived|i'?ve arrived|i arrived|arrived|i start|good morning)\b\s*(.*)$/.exec(t))) return { cmd: 'arrivee', lieu: lieuDepuisTexte(reste(m)) };
   if ((m = /^(depart|je pars|part|fin|je suis partie|stop|i'?m going|im going|i am going|i go|going|i'?m leaving|im leaving|i am leaving|i leave|leaving|leave|bye|goodbye|finish|finished|i'?m done|im done|i am done|end)\b\s*(.*)$/.exec(t))) return { cmd: 'depart', lieu: null };
   if ((m = /^(fait|faite|faits|ok|termine|terminee|finis|done)\b\s*(.*)$/.exec(t))) {
     if (/\b(tout|tous|toutes|all|everything)\b/.test(m[2])) return { cmd: 'fait', tout: true, numeros: [] };
@@ -119,15 +119,18 @@ async function arrivee(emp, lieuDemande) {
   const taches = await tachesDuJour(emp, iso);
   return l === 'fr'
     ? `✅ Arrivée enregistrée à ${heureL(new Date(), l)}.\n\n*Tâches du jour :*\n${texteTaches(taches, l)}\n\nQuand c'est fini : « fait 1 2 » ou « fait tout ». En partant : « Départ ».`
-    : `✅ Welcome! Checked in at ${heureL(new Date(), l)}.\n\n*Your tasks today:*\n${texteTaches(taches, l)}\n\nWhen a task is finished, write: done 1 2 (or: done all).\nWhen you leave, write: I'm going.`;
+    : `✅ Welcome ${emp.nom}! Checked in at ${heureL(new Date(), l)}.\n\n*Your tasks today:*\n${texteTaches(taches, l)}\n\nWhen a task is finished, write: done 1 2 (or: done all).\nWhen you leave, write: I'm going.`;
 }
 async function depart(emp) {
   const l = L(emp), p = await ouvert(emp);
   if (!p) return l === 'fr' ? 'Je n\'ai pas ton arrivée. Écris « Arrivée » d\'abord (ou dis-le à Levi).' : 'I don\'t see your check-in. Write "I\'m here" first (or tell Levi).';
   await ctx.pool.query('UPDATE pointage_pointages SET depart=NOW() WHERE id=$1', [p.id]);
   const iso = aujourdhui(), dMin = minutesEntre(p.arrivee, new Date()), total = await minutesDuJour(emp, iso) ;
-  const reste = (await tachesDuJour(emp, iso)).filter(t => !t.fait);
-  let msg = l === 'fr' ? `👋 Départ enregistré à ${heureL(new Date(), l)}.\nCette visite : ${dureeL(dMin, l)} — total aujourd'hui : ${dureeL(total, l)}.` : `👋 Goodbye! Checked out at ${heureL(new Date(), l)}.\nToday: ${dureeL(total, l)}.`;
+  const toutes = await tachesDuJour(emp, iso), reste = toutes.filter(t => !t.fait), nbFaites = toutes.length - reste.length;
+  const resume = toutes.length ? (l === 'fr' ? `\n✅ Tâches faites : ${nbFaites} sur ${toutes.length}` : `\n✅ Tasks done: ${nbFaites} of ${toutes.length}`) : '';
+  let msg = l === 'fr'
+    ? `👋 Merci ${emp.nom} ! Départ enregistré à ${heureL(new Date(), l)}.\n\n⏱ *Aujourd'hui :* arrivé à ${heureL(p.arrivee, l)}, parti à ${heureL(new Date(), l)}\n*Total : ${dureeL(total, l)}*${resume}`
+    : `👋 Thank you ${emp.nom}! Checked out at ${heureL(new Date(), l)}.\n\n⏱ *Today:* arrived ${heureL(p.arrivee, l)}, left ${heureL(new Date(), l)}\n*Total: ${dureeL(total, l)}*${resume}`;
   if (reste.length) msg += l === 'fr' ? `\n\n⚠️ Pas encore cochées :\n${reste.map(t => `▫️ ${t.n}. ${t.libelle}`).join('\n')}\n(« fait ${reste.map(t => t.n).join(' ')} » si c'est fait)` : `\n\n⚠️ Not marked yet:\n${reste.map(t => `▫️ ${t.n}. ${t.libelle}`).join('\n')}\n(If they are done, write: done ${reste.map(t => t.n).join(' ')})`;
   return msg + (l === 'fr' ? '\n\nMerci et à bientôt !' : '\n\nThank you! See you soon 🙏');
 }

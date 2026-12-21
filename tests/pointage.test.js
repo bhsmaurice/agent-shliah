@@ -8,7 +8,9 @@ test('Commandes de l\'employée', () => {
   assert.equal(P.parseCommande('Départ').cmd, 'depart');
   assert.equal(P.parseCommande('je pars').cmd, 'depart');
   assert.deepEqual(P.parseCommande('Pointer synagogue'), { cmd: 'pointer', lieu: 'Beth Habad' });
-  assert.equal(P.parseCommande('Pointer chez Mme Cohen').lieu, 'Chez Mme Cohen');
+  assert.equal(P.parseCommande('Pointer chez Mme Cohen').lieu, null);
+  assert.equal(P.parseCommande("I'm coming").cmd, 'arrivee');
+  assert.equal(P.parseCommande('Im coming now').lieu, null);
   assert.equal(P.parseCommande('pointer').lieu, null);
   assert.deepEqual(P.parseCommande('fait 1 et 3').numeros, [1, 3]);
   assert.equal(P.parseCommande('fait tout').tout, true);
