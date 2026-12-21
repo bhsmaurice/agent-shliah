@@ -60,6 +60,11 @@ function parseCommande(texte) {
   let m;
   if ((m = /^(pointer|pointage)\b\s*(.*)$/.exec(t))) return { cmd: 'pointer', lieu: lieuDepuisTexte(reste(m)) };
   if ((m = /^(arrivee|j'?arrive|arrive|je suis arrivee|debut|start|i'?m here|im here|i am here|here|i'?m coming|im coming|i am coming|coming|i came|i have come|i'?ve come|i'?m arriving|arriving|i'?m at work|i'?m at beth habad|i'?m at the synagogue|i'?m arrived|i'?ve arrived|i arrived|arrived|i start|good morning)\b\s*(.*)$/.exec(t))) return { cmd: 'arrivee', lieu: lieuDepuisTexte(reste(m)) };
+  if ((m = /^(i left|i'?ve left|i have left|i went|i finished|left|je suis partie?|je suis parti|parti|partie)\s*(?:at|a|vers|around)?\s*(\d{1,2})(?:[:h.](\d{2}))?\s*(am|pm)?\b/.exec(t))) {
+    let h = +m[2], mn = +(m[3] || 0); if (h > 23 || mn > 59) return { cmd: 'depart', lieu: null };
+    if (m[4] === 'pm' && h < 12) h += 12; else if (m[4] === 'am' && h === 12) h = 0; else if (!m[4] && h >= 1 && h <= 7) h += 12;
+    return { cmd: 'depart', lieu: null, heure: `${pad(h)}:${pad(mn)}` };
+  }
   if ((m = /^(depart|je pars|part|fin|je suis partie|stop|i'?m going|im going|i am going|i go|going|i'?m leaving|im leaving|i am leaving|i leave|leaving|leave|bye|goodbye|finish|finished|i'?m done|im done|i am done|end)\b\s*(.*)$/.exec(t))) return { cmd: 'depart', lieu: null };
   if ((m = /^(fait|faite|faits|ok|termine|terminee|finis|done)\b\s*(.*)$/.exec(t))) {
     if (/\b(tout|tous|toutes|all|everything)\b/.test(m[2])) return { cmd: 'fait', tout: true, numeros: [] };
@@ -82,6 +87,7 @@ async function creerTables() {
   await q(`CREATE TABLE IF NOT EXISTS pointage_taches (id SERIAL PRIMARY KEY, employe_id INT NOT NULL, jour INT, lieu TEXT, libelle TEXT NOT NULL, actif BOOLEAN DEFAULT true)`);
   await q(`CREATE TABLE IF NOT EXISTS pointage_pointages (id SERIAL PRIMARY KEY, employe_id INT NOT NULL, jour DATE NOT NULL, lieu TEXT, arrivee TIMESTAMPTZ NOT NULL, depart TIMESTAMPTZ, source TEXT DEFAULT 'whatsapp')`);
   await q(`CREATE TABLE IF NOT EXISTS pointage_modeles (id SERIAL PRIMARY KEY, fr TEXT NOT NULL, en TEXT NOT NULL, emoji TEXT, actif BOOLEAN DEFAULT true, created_at TIMESTAMPTZ DEFAULT NOW())`);
+  await q(`CREATE TABLE IF NOT EXISTS pointage_rappels (employe_id INT NOT NULL, jour DATE NOT NULL, cle TEXT NOT NULL, PRIMARY KEY (employe_id, jour, cle))`);
   await q(`CREATE TABLE IF NOT EXISTS pointage_taches_faites (employe_id INT NOT NULL, jour DATE NOT NULL, tache_id INT NOT NULL, fait_le TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY (employe_id, jour, tache_id))`);
 }
 async function employeParTel(from) {
@@ -132,16 +138,24 @@ async function arrivee(emp, lieuDemande) {
     ? `✅ Arrivée enregistrée à ${heureL(new Date(), l)}.\n\n*Tâches du jour :*\n${texteTaches(taches, l)}\n\nQuand c'est fini : « fait 1 2 » ou « fait tout ». En partant : « Départ ».`
     : `✅ Welcome ${emp.nom}! Checked in at ${heureL(new Date(), l)}.\n\n*Your tasks today:*\n${texteTaches(taches, l)}\n\nWhen a task is finished, write: done 1 2 (or: done all).\nWhen you leave, write: I'm going.`;
 }
-async function depart(emp) {
+async function depart(emp, heure) {
   const l = L(emp), p = await ouvert(emp);
   if (!p) return l === 'fr' ? 'Je n\'ai pas ton arrivée. Écris « Arrivée » d\'abord (ou dis-le à Levi).' : 'I don\'t see your check-in. Write "I\'m here" first (or tell Levi).';
-  await ctx.pool.query('UPDATE pointage_pointages SET depart=NOW() WHERE id=$1', [p.id]);
-  const iso = aujourdhui(), dMin = minutesEntre(p.arrivee, new Date()), total = await minutesDuJour(emp, iso) ;
+  const iso = aujourdhui();
+  let quand = new Date();
+  if (heure) {
+    const r = await ctx.pool.query(`SELECT ((($1::text) || ' ' || $2::text)::timestamp AT TIME ZONE 'Europe/Paris') AS t`, [iso, heure]);
+    const t = new Date(r.rows[0].t);
+    if (t > p.arrivee && t <= new Date(Date.now() + 120000)) quand = t;
+    else return l === 'fr' ? `Je ne peux pas mettre ${heure.replace(':', 'h')} comme départ (avant ton arrivée ou pas encore l'heure). Écris « Départ » pour partir maintenant.` : `I can't use ${heure} as your leaving time (before you arrived, or not yet). Write "I'm going" to leave now.`;
+  }
+  await ctx.pool.query('UPDATE pointage_pointages SET depart=$2 WHERE id=$1', [p.id, quand]);
+  const dMin = minutesEntre(p.arrivee, quand), total = await minutesDuJour(emp, iso);
   const toutes = await tachesDuJour(emp, iso), reste = toutes.filter(t => !t.fait), nbFaites = toutes.length - reste.length;
   const resume = toutes.length ? (l === 'fr' ? `\n✅ Tâches faites : ${nbFaites} sur ${toutes.length}` : `\n✅ Tasks done: ${nbFaites} of ${toutes.length}`) : '';
   let msg = l === 'fr'
-    ? `👋 Merci ${emp.nom} ! Départ enregistré à ${heureL(new Date(), l)}.\n\n⏱ *Aujourd'hui :* arrivé à ${heureL(p.arrivee, l)}, parti à ${heureL(new Date(), l)}\n*Total : ${dureeL(total, l)}*${resume}`
-    : `👋 Thank you ${emp.nom}! Checked out at ${heureL(new Date(), l)}.\n\n⏱ *Today:* arrived ${heureL(p.arrivee, l)}, left ${heureL(new Date(), l)}\n*Total: ${dureeL(total, l)}*${resume}`;
+    ? `👋 Merci ${emp.nom} ! Départ enregistré à ${heureL(quand, l)}.\n\n⏱ *Aujourd'hui :* arrivé à ${heureL(p.arrivee, l)}, parti à ${heureL(quand, l)}\n*Total : ${dureeL(total, l)}*${resume}`
+    : `👋 Thank you ${emp.nom}! Checked out at ${heureL(quand, l)}.\n\n⏱ *Today:* arrived ${heureL(p.arrivee, l)}, left ${heureL(quand, l)}\n*Total: ${dureeL(total, l)}*${resume}`;
   if (reste.length) msg += l === 'fr' ? `\n\n⚠️ Pas encore cochées :\n${reste.map(t => `▫️ ${t.n}. ${t.libelle}`).join('\n')}\n(« fait ${reste.map(t => t.n).join(' ')} » si c'est fait)` : `\n\n⚠️ Not marked yet:\n${reste.map(t => `▫️ ${t.n}. ${t.libelle}`).join('\n')}\n(If they are done, write: done ${reste.map(t => t.n).join(' ')})`;
   return msg + (l === 'fr' ? '\n\nMerci et à bientôt !' : '\n\nThank you! See you soon 🙏');
 }
@@ -186,7 +200,7 @@ async function handleText(from, texte) {
     let rep;
     if (!c || c.cmd === 'aide') rep = `${l === 'fr' ? 'Bonjour' : 'Hello'} ${emp.nom}!\n\n${AIDE[l]}`;
     else if (c.cmd === 'arrivee') rep = await arrivee(emp, c.lieu);
-    else if (c.cmd === 'depart') rep = await depart(emp);
+    else if (c.cmd === 'depart') rep = await depart(emp, c.heure);
     else if (c.cmd === 'pointer') rep = (await ouvert(emp)) ? await depart(emp) : await arrivee(emp, c.lieu);
     else if (c.cmd === 'fait') rep = await cocher(emp, c);
     else if (c.cmd === 'taches') rep = (l === 'fr' ? '*Tâches du jour :*\n' : '*Your tasks today:*\n') + texteTaches(await tachesDuJour(emp, aujourdhui()), l);
@@ -369,13 +383,57 @@ function demarrerRappel() {
   }, 60 * 1000);
 }
 
+// ─── Rappels à l'employé : arrivée ou départ oublié, d'après son planning ───
+const minParis = ts => { const p = paris(new Date(ts)); return p.getHours() * 60 + p.getMinutes(); };
+async function unSeulRappel(emp, iso, cle) {
+  const r = await ctx.pool.query('INSERT INTO pointage_rappels (employe_id, jour, cle) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING 1', [emp.id, iso, cle]);
+  return r.rowCount > 0;
+}
+async function verifierRappels() {
+  const iso = aujourdhui(), pn = minParis(new Date()), j = jourSemaine(iso);
+  const emps = (await ctx.pool.query('SELECT * FROM pointage_employes WHERE actif=true')).rows;
+  for (const e of emps) {
+    const l = L(e);
+    const slots = (await ctx.pool.query('SELECT debut, fin FROM pointage_planning WHERE employe_id=$1 AND jour=$2 ORDER BY debut', [e.id, j])).rows;
+    if (!slots.length) continue;
+    const pts = (await ctx.pool.query('SELECT arrivee, depart FROM pointage_pointages WHERE employe_id=$1 AND jour=$2', [e.id, iso])).rows;
+    // Départ oublié : pointage ouvert et heure de fin du créneau dépassée
+    const ouv = pts.find(x => !x.depart);
+    if (ouv) {
+      const am = minParis(ouv.arrivee), s = slots.find(x => minHHMM(x.fin) >= am) || slots[slots.length - 1], fin = minHHMM(s.fin);
+      const cle = pn >= fin + 90 ? 'depart2' : pn >= fin + 15 ? 'depart1' : null;
+      if (cle && await unSeulRappel(e, iso, cle)) {
+        await ctx.sendWhatsApp(e.telephone, l === 'fr'
+          ? `⏰ Bonjour ${e.nom} ! Il est ${pad(Math.floor(pn / 60))}h${pad(pn % 60)}. As-tu oublié de pointer ton départ ?\nÉcris « Départ », ou l'heure à laquelle tu es parti, par exemple : « je suis parti à 16h30 ».`
+          : `⏰ Hello ${e.nom}! It is ${pad(Math.floor(pn / 60))}:${pad(pn % 60)}. Did you forget to check out?\nWrite "I'm going", or the time you left, for example: "I left at 4:30 pm".`);
+      }
+      continue;
+    }
+    // Arrivée oubliée : 30 min après le début du créneau, personne n'a pointé
+    for (let i = 0; i < slots.length; i++) {
+      const debut = minHHMM(slots[i].debut), fin = minHHMM(slots[i].fin);
+      if (pn < debut + 30 || pn >= fin) continue;
+      if (pts.some(x => minParis(x.arrivee) >= debut - 60)) continue;
+      if (await unSeulRappel(e, iso, 'arrivee' + i)) {
+        await ctx.sendWhatsApp(e.telephone, l === 'fr'
+          ? `Bonjour ${e.nom} ! Tu étais attendu à ${slots[i].debut.replace(':', 'h')}. Tu viens ? Écris « J'arrive » quand tu es là.`
+          : `Hello ${e.nom}! We expected you at ${slots[i].debut}. Are you coming? Write "I'm coming" when you arrive.`);
+      }
+    }
+  }
+}
+function demarrerRappelsOubli() {
+  setInterval(() => { verifierRappels().catch(e => console.error('Pointage — rappels oubli :', e.message)); }, 5 * 60 * 1000);
+}
+
 function init(options) {
   ctx = options;
   creerTables().catch(e => console.error('Pointage — tables :', e.message));
   routes();
   demarrerRappel();
+  demarrerRappelsOubli();
   console.log('Pointage prêt');
   return { handleText };
 }
 
-module.exports = { init, _test: { parseCommande, PLANNING_TYPE, lieuDepuisTexte, TACHES_GRAND_LOCAL, duree, jourSemaine, tel9, minHHMM } };
+module.exports = { init, _test: { verifierRappels, parseCommande, PLANNING_TYPE, lieuDepuisTexte, TACHES_GRAND_LOCAL, duree, jourSemaine, tel9, minHHMM } };
