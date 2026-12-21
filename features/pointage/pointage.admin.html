@@ -125,18 +125,20 @@
 
 <div id="v_taches" class="vue"><button class="retour" onclick="voir('v_home')">← Retour</button>
   <div class="carte">
-    <h2>Les tâches de ménage</h2>
-    <p class="aide">Il les reçoit en arrivant et les coche sur WhatsApp.</p>
+    <h2>➕ Une nouvelle tâche</h2>
+    <p class="aide">Écris en français. Je la mets en anglais pour lui.</p>
+    <label>Quelle tâche ?</label><input id="t_lib" placeholder="Ex. : Vérifier le papier WC dans tous les toilettes de la Shoul" style="font-size:19px">
+    <label>Quand ?</label><select id="t_jour"></select>
+    <button class="btn" onclick="ajouterTache()" style="font-size:20px;padding:16px">✅ Ajouter la tâche</button>
+  </div>
+  <div class="carte">
+    <h2>Les tâches de l'employé</h2>
     <label>Pour quel employé ?</label><select id="t_emp"></select>
-    <button class="btn" onclick="grandLocal()">⚡ Ajouter les 8 tâches du grand local (en anglais)</button>
     <div id="tch" style="margin-top:10px"></div>
-    <details><summary>+ Ajouter une autre tâche</summary>
-      <label>Tâche (en anglais si l'employé parle anglais)</label><input id="t_lib" placeholder="Ex. : Clean the kitchen">
-      <label>Quel jour ?</label><select id="t_jour"></select>
-      <button class="btn" onclick="ajouterTache()">Ajouter</button>
+    <details><summary>Mettre d'un coup les 8 tâches du grand local</summary>
+      <button class="btn" onclick="grandLocal()">⚡ Ajouter les 8 tâches (en anglais)</button>
     </details>
   </div>
-
 </div>
 
 <div id="v_qr" class="vue"><button class="retour" onclick="voir('v_home')">← Retour</button>
@@ -248,7 +250,7 @@ async function demarrer() {
 }
 function ajouterPointage() { agir('/admin/pointage/pointage', { employe_id: $('p_emp').value, jour: $('p_jour').value, arrivee: $('p_a').value, depart: $('p_d').value }); }
 function ajouterPlanning() { agir('/admin/pointage/planning', { employe_id: $('pl_emp').value, jour: $('pl_jour').value, lieu: $('pl_lieu').value, debut: $('pl_d').value, fin: $('pl_f').value }); }
-function ajouterTache() { agir('/admin/pointage/tache', { employe_id: $('t_emp').value, jour: $('t_jour').value, libelle: $('t_lib').value }).then(ok => { if (ok) $('t_lib').value = ''; }); }
+function ajouterTache() { agir('/admin/pointage/tache', { employe_id: $('t_emp').value, jour: $('t_jour').value, libelle: $('t_lib').value }, 'Tâche ajoutée ✓').then(ok => { if (ok) $('t_lib').value = ''; }); }
 function planningType() { if (confirm('Remplacer le planning de cet employé par le planning type de 35 h ?')) agir('/admin/pointage/planning-type', { employe_id: $('pt_emp').value }, 'Planning mis à jour ✓'); }
 function grandLocal() { agir('/admin/pointage/taches-grand-local', { employe_id: $('t_emp').value }, '8 tâches ajoutées ✓'); }
 function ajouterEmploye() { agir('/admin/pointage/employe', { nom: $('e_nom').value, telephone: $('e_tel').value, langue: $('e_langue').value }).then(ok => { if (ok) { $('e_nom').value = ''; $('e_tel').value = ''; } }); }
