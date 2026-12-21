@@ -43,15 +43,31 @@
   #msg { position:fixed; bottom:14px; left:14px; right:14px; background:var(--bleu); color:#fff; padding:12px; border-radius:12px; display:none; text-align:center; z-index:9; }
   @media print { header, nav, .carte:not(#imp) { display:none !important; } }
   #planhebdo td { padding:9px 6px; border-bottom:1px solid #e5e7eb; vertical-align:top; } #planhebdo tr:last-child td { border-bottom:0; }
+  .tuiles { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:0 0 16px; }
+  .tuile { border:0; border-radius:18px; padding:22px 10px; color:#fff; font:inherit; font-size:19px; font-weight:700; text-align:center; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.15); }
+  .tuile span { display:block; font-size:38px; margin-bottom:6px; }
+  .t1 { background:#1f6fb5; } .t2 { background:#1f8a4c; } .t3 { background:#c77d12; } .t4 { background:#7a4fb0; } .t5 { background:#555d6e; }
+  .retour { display:block; width:100%; border:0; background:#fff; color:var(--bleu); font:inherit; font-size:18px; font-weight:700; padding:16px; border-radius:14px; margin-bottom:14px; box-shadow:0 1px 4px rgba(0,0,0,.1); cursor:pointer; }
+  .vue { display:none; } .vue.on { display:block; }
 </style>
 </head>
 <body>
 <header><h1>🕒 Pointage</h1><a href="/admin">← Retour à l'admin</a></header>
 <main>
 
-<div id="auj" class="page"><div id="demarrage"></div><div id="planhebdo"></div><div id="cartes"></div></div>
+<div id="v_home" class="vue on">
+  <div id="demarrage"></div>
+  <div class="tuiles">
+    <button class="tuile t1" onclick="voir('v_mois')"><span>⏱</span>Les heures</button>
+    <button class="tuile t2" onclick="voir('v_plan')"><span>📅</span>Le planning</button>
+    <button class="tuile t3" onclick="voir('v_taches')"><span>✅</span>Les tâches</button>
+    <button class="tuile t4" onclick="voir('v_emp')"><span>👤</span>L'employé</button>
+    <button class="tuile t5" onclick="voir('v_qr')" style="grid-column:1 / span 2"><span>🖨</span>Les QR codes</button>
+  </div>
+  <div id="cartes"></div>
+</div>
 
-<details class="gd"><summary>Les heures du mois</summary><div id="mois" class="page">
+<div id="v_mois" class="vue"><button class="retour" onclick="voir('v_home')">← Retour</button>
   <div class="carte">
     <h2>Heures du mois</h2>
     <label>Quel mois ?</label><input type="month" id="mois_sel">
@@ -69,9 +85,9 @@
       <button class="btn" onclick="ajouterPointage()">Ajouter</button>
     </details>
   </div>
-</div></details>
+</div>
 
-<details class="gd"><summary>Modifier (planning, tâches, QR codes)</summary><div id="reg" class="page">
+<div id="v_emp" class="vue"><button class="retour" onclick="voir('v_home')">← Retour</button>
   <div class="carte">
     <h2>L'employé</h2>
     <p class="aide">Il écrit au bot depuis ce numéro WhatsApp. Seuls les numéros ajoutés ici peuvent pointer.</p>
@@ -84,6 +100,10 @@
     </details>
   </div>
 
+</div>
+
+<div id="v_plan" class="vue"><button class="retour" onclick="voir('v_home')">← Retour</button>
+  <div id="planhebdo"></div>
   <div class="carte">
     <h2>Les horaires</h2>
     <p class="aide">Sert à comparer « prévu » et « réel » dans le mois.</p>
@@ -100,6 +120,9 @@
     </details>
   </div>
 
+</div>
+
+<div id="v_taches" class="vue"><button class="retour" onclick="voir('v_home')">← Retour</button>
   <div class="carte">
     <h2>Les tâches de ménage</h2>
     <p class="aide">Il les reçoit en arrivant et les coche sur WhatsApp.</p>
@@ -113,13 +136,16 @@
     </details>
   </div>
 
+</div>
+
+<div id="v_qr" class="vue"><button class="retour" onclick="voir('v_home')">← Retour</button>
   <div class="carte" id="imp">
     <h2>Les QR codes à imprimer</h2>
     <p class="aide">Un QR par endroit : à imprimer et à coller sur place (Beth Habad, chez Claude). Il scanne : WhatsApp s'ouvre avec « Pointer » déjà écrit, il appuie sur envoyer. Même QR pour arriver et pour partir.</p>
     <div class="qr" id="qrbox"></div>
     <button class="btn cl" onclick="window.print()">Imprimer</button>
   </div>
-</div></details>
+</div>
 
 </main>
 <div id="msg"></div>
@@ -167,7 +193,7 @@ function dessiner() {
   $('demarrage').innerHTML = actifs().length ? '' : `<div class="carte"><h2>Bienvenue 👋 — 3 étapes, c'est tout</h2>
     <div class="etape"><b class="n">1</b><div><b>Écris son prénom et son numéro WhatsApp</b><label>Prénom</label><input id="d_nom" placeholder="Ex. : Sam"><label>Numéro WhatsApp</label><input id="d_tel" placeholder="06 12 34 56 78" inputmode="tel"></div></div>
     <div class="etape"><b class="n">2</b><div><b>Appuie sur le bouton</b><br><small>Je mets tout seul son planning de 35 h et ses 8 tâches.</small><button class="btn" onclick="demarrer()">✅ Ajouter l'employé</button></div></div>
-    <div class="etape"><b class="n">3</b><div><b>Imprime les QR codes</b><br><small>Dans « Modifier », en bas de la page.</small></div></div></div>`;
+    <div class="etape"><b class="n">3</b><div><b>Imprime les QR codes</b><br><small>Touche le bouton « Les QR codes ».</small></div></div></div>`;
   // ── Aujourd'hui : une grande carte par employé
   const auj = D.aujourdhui, jsem = ((new Date(auj + 'T12:00:00Z').getUTCDay() + 6) % 7) + 1;
   $('cartes').innerHTML = actifs().map(e => {
@@ -207,6 +233,7 @@ async function agir(url, body, ok) {
 }
 function supprimer(chemin, quoi) { if (confirm('Supprimer ' + quoi + ' ?')) agir('/admin/pointage/' + chemin + '/supprimer', {}, 'Supprimé'); }
 function majPointage(id, btn) { const r = btn.closest('.ligne'); agir('/admin/pointage/pointage/' + id, { arrivee: r.querySelector('.a').value, depart: r.querySelector('.d').value }); }
+function voir(id) { document.querySelectorAll('.vue').forEach(v => v.classList.toggle('on', v.id === id)); window.scrollTo(0, 0); }
 async function demarrer() {
   const nom = $('d_nom').value.trim(), tel = $('d_tel').value.trim();
   if (!nom || !tel) return toast('Écris le prénom et le numéro');
