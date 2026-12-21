@@ -81,6 +81,7 @@ async function creerTables() {
   await q(`CREATE TABLE IF NOT EXISTS pointage_planning (id SERIAL PRIMARY KEY, employe_id INT NOT NULL, jour INT NOT NULL, lieu TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL)`);
   await q(`CREATE TABLE IF NOT EXISTS pointage_taches (id SERIAL PRIMARY KEY, employe_id INT NOT NULL, jour INT, lieu TEXT, libelle TEXT NOT NULL, actif BOOLEAN DEFAULT true)`);
   await q(`CREATE TABLE IF NOT EXISTS pointage_pointages (id SERIAL PRIMARY KEY, employe_id INT NOT NULL, jour DATE NOT NULL, lieu TEXT, arrivee TIMESTAMPTZ NOT NULL, depart TIMESTAMPTZ, source TEXT DEFAULT 'whatsapp')`);
+  await q(`CREATE TABLE IF NOT EXISTS pointage_modeles (id SERIAL PRIMARY KEY, fr TEXT NOT NULL, en TEXT NOT NULL, emoji TEXT, actif BOOLEAN DEFAULT true, created_at TIMESTAMPTZ DEFAULT NOW())`);
   await q(`CREATE TABLE IF NOT EXISTS pointage_taches_faites (employe_id INT NOT NULL, jour DATE NOT NULL, tache_id INT NOT NULL, fait_le TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY (employe_id, jour, tache_id))`);
 }
 async function employeParTel(from) {
@@ -215,6 +216,7 @@ function routes() {
   app.get('/admin/pointage/data', garde(async (req, res) => {
     const mois = /^\d{4}-\d{2}$/.test(req.query.mois || '') ? req.query.mois : aujourdhui().slice(0, 7);
     const faitesR = await pool.query('SELECT employe_id, tache_id FROM pointage_taches_faites WHERE jour=$1', [aujourdhui()]);
+    const modeles = (await pool.query('SELECT id, fr, en, emoji FROM pointage_modeles WHERE actif=true ORDER BY id')).rows;
     const [emps, plan, taches, pts] = await Promise.all([
       pool.query('SELECT * FROM pointage_employes ORDER BY actif DESC, nom'),
       pool.query('SELECT * FROM pointage_planning ORDER BY employe_id, jour, debut'),
@@ -232,7 +234,7 @@ function routes() {
       for (let d = 1; d <= nbJours; d++) if (jourSemaine(`${mois}-${pad(d)}`) === p.jour) n++;
       prevu[p.employe_id] = (prevu[p.employe_id] || 0) + n * Math.max(0, minHHMM(p.fin) - minHHMM(p.debut));
     }
-    res.json({ ok: true, mois, aujourdhui: aujourdhui(), bot: BOT_WA, employes: emps.rows, planning: plan.rows, taches: taches.rows, pointages: pts.rows, prevu_minutes: prevu, faites: faitesR.rows });
+    res.json({ ok: true, mois, aujourdhui: aujourdhui(), bot: BOT_WA, employes: emps.rows, planning: plan.rows, taches: taches.rows, pointages: pts.rows, prevu_minutes: prevu, faites: faitesR.rows, modeles });
   }));
   app.post('/admin/pointage/employe', garde(async (req, res) => {
     const b = req.body || {}, nom = String(b.nom || '').trim().slice(0, 80), tel = String(b.telephone || '').replace(/\D/g, '');
@@ -273,6 +275,15 @@ function routes() {
     for (const t of TACHES_GRAND_LOCAL) await pool.query('INSERT INTO pointage_taches (employe_id, jour, lieu, libelle) SELECT $1, NULL, NULL, $2 WHERE NOT EXISTS (SELECT 1 FROM pointage_taches WHERE employe_id=$1 AND libelle=$2 AND actif=true)', [req.body.employe_id, t]);
     res.json({ ok: true });
   }));
+  // Cases rapides créées par Levi (texte en français, traduit en anglais)
+  app.post('/admin/pointage/modele', garde(async (req, res) => {
+    const b = req.body || {}, fr = String(b.fr || '').trim().slice(0, 120);
+    if (!fr) return res.json({ ok: false, message: 'Écris la tâche' });
+    const en = await enAnglais(fr);
+    await pool.query('INSERT INTO pointage_modeles (fr, en, emoji) VALUES ($1,$2,$3)', [fr, en, String(b.emoji || '⭐').slice(0, 8)]);
+    res.json({ ok: true });
+  }));
+  app.post('/admin/pointage/modele/:id/supprimer', garde(async (req, res) => { await pool.query('UPDATE pointage_modeles SET actif=false WHERE id=$1', [req.params.id]); res.json({ ok: true }); }));
   app.post('/admin/pointage/tache/:id/supprimer', garde(async (req, res) => { await pool.query('UPDATE pointage_taches SET actif=false WHERE id=$1', [req.params.id]); res.json({ ok: true }); }));
   // Corriger / ajouter / supprimer un pointage (oubli d'arrivée ou de départ)
   app.post('/admin/pointage/pointage', garde(async (req, res) => {
