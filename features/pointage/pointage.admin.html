@@ -43,9 +43,9 @@
   #msg { position:fixed; bottom:14px; left:14px; right:14px; background:var(--bleu); color:#fff; padding:12px; border-radius:12px; display:none; text-align:center; z-index:9; }
   @media print { header, nav, .carte:not(#imp) { display:none !important; } }
   #planhebdo td { padding:9px 6px; border-bottom:1px solid #e5e7eb; vertical-align:top; } #planhebdo tr:last-child td { border-bottom:0; }
-  .tuiles { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:0 0 16px; }
-  .tuile { border:0; border-radius:18px; padding:22px 10px; color:#fff; font:inherit; font-size:19px; font-weight:700; text-align:center; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.15); }
-  .tuile span { display:block; font-size:38px; margin-bottom:6px; }
+  .tuiles { display:grid; grid-template-columns:1fr; gap:14px; margin:0 0 18px; }
+  .tuile { border:0; border-radius:22px; padding:20px 18px; color:#fff; font:inherit; font-size:26px; font-weight:800; text-align:left; cursor:pointer; box-shadow:0 3px 8px rgba(0,0,0,.18); display:flex; align-items:center; gap:18px; }
+  .tuile span { font-size:56px; line-height:1; }
   .t1 { background:#1f6fb5; } .t2 { background:#1f8a4c; } .t3 { background:#c77d12; } .t4 { background:#7a4fb0; } .t5 { background:#555d6e; }
   .retour { display:block; width:100%; border:0; background:#fff; color:var(--bleu); font:inherit; font-size:18px; font-weight:700; padding:16px; border-radius:14px; margin-bottom:14px; box-shadow:0 1px 4px rgba(0,0,0,.1); cursor:pointer; }
   .vue { display:none; } .vue.on { display:block; }
@@ -58,12 +58,13 @@
 <div id="v_home" class="vue on">
   <div id="demarrage"></div>
   <div class="tuiles">
-    <button class="tuile t1" onclick="voir('v_mois')"><span>⏱</span>Les heures</button>
-    <button class="tuile t2" onclick="voir('v_plan')"><span>📅</span>Le planning</button>
-    <button class="tuile t3" onclick="voir('v_taches')"><span>✅</span>Les tâches</button>
-    <button class="tuile t4" onclick="voir('v_emp')"><span>👤</span>L'employé</button>
-    <button class="tuile t5" onclick="voir('v_qr')" style="grid-column:1 / span 2"><span>🖨</span>Les QR codes</button>
+    <button class="tuile t2" onclick="voir('v_taches')"><span>🧹</span>Quoi faire ?</button>
+    <button class="tuile t1" onclick="voir('v_mois')"><span>⏰</span>Combien d'heures ?</button>
+    <button class="tuile t3" onclick="voir('v_plan')"><span>📅</span>Quand il vient ?</button>
+    <button class="tuile t4" onclick="voir('v_emp')"><span>👤</span>Qui est l'employé ?</button>
+    <button class="tuile t5" onclick="voir('v_qr')"><span>📱</span>QR code à imprimer</button>
   </div>
+  <h2 style="margin:6px 4px 10px;font-size:24px;color:var(--bleu)">Aujourd'hui</h2>
   <div id="cartes"></div>
 </div>
 
