@@ -53,6 +53,15 @@
   .case { border:0; border-radius:16px; padding:12px 4px; min-height:104px; color:#fff; font:inherit; font-size:14px; font-weight:700; line-height:1.15; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; box-shadow:0 2px 5px rgba(0,0,0,.15); }
   .case span { font-size:38px; line-height:1; }
   .c-bleu { background:#1f6fb5; } .c-vert { background:#1f8a4c; } .c-orange { background:#c77d12; } .c-violet { background:#7a4fb0; }
+  .cal-nav { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:6px 0 10px; }
+  .cal-nav button { border:0; background:var(--bleu); color:#fff; font:inherit; font-size:22px; font-weight:700; border-radius:12px; width:52px; height:48px; cursor:pointer; }
+  .cal-nav b { font-size:20px; text-transform:capitalize; text-align:center; }
+  .cal { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+  .cal .en { font-size:12px; font-weight:700; color:#778; text-align:center; padding:2px 0; }
+  .jr { border:0; background:#fff; border-radius:10px; min-height:62px; padding:4px 2px; font:inherit; font-size:12px; display:flex; flex-direction:column; align-items:center; gap:2px; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,.1); }
+  .jr i { font-style:normal; font-size:13px; color:#778; } .jr b { font-size:14px; color:var(--vert); }
+  .jr.vide { background:transparent; box-shadow:none; cursor:default; } .jr.fait { background:#dff5e8; } .jr.prevu { background:#fff7e0; } .jr.prevu b { color:#c77d12; font-weight:600; }
+  .jr.auj { outline:3px solid var(--bleu); } .jr.oubli { background:#fde4e0; } .jr.oubli b { color:var(--rouge); } .jr.sel { outline:3px solid #1f6fb5; }
 </style>
 </head>
 <body>
@@ -75,6 +84,12 @@
 <div id="v_mois" class="vue"><button class="retour" onclick="voir('v_home')">← Retour</button>
   <div class="carte">
     <h2>Heures du mois</h2>
+    <div class="cal-nav"><button onclick="moisPlus(-1)">‹</button><b id="cal_titre"></b><button onclick="moisPlus(1)">›</button></div>
+    <label>Quel employé ?</label><select id="c_emp" onchange="dessinerCalendrier()"></select>
+    <div id="cal_total" class="gros"></div>
+    <div id="cal" class="cal"></div>
+    <div id="cal_detail" class="aide" style="font-size:17px;margin-top:10px">Touche un jour pour voir les heures.</div>
+    <p class="aide"><span style="color:var(--vert)">■</span> fait · <span style="color:#c77d12">■</span> prévu · <span style="color:var(--rouge)">■</span> départ oublié</p>
     <label>Quel mois ?</label><input type="month" id="mois_sel">
     <div id="totaux"></div>
     <button class="btn cl" onclick="exporter()">Télécharger pour la paie (CSV)</button>
@@ -189,6 +204,7 @@ async function charger() {
 }
 const actifs = () => D.employes.filter(e => e.actif);
 function dessiner() {
+  setTimeout(dessinerCalendrier, 0);
   const nom = id => (D.employes.find(e => e.id === id) || {}).nom || '?';
   const opts = actifs().map(e => `<option value="${e.id}">${h(e.nom)}</option>`).join('');
   for (const id of ['p_emp', 'pl_emp', 't_emp', 'pt_emp']) { const v = $(id).value; $(id).innerHTML = opts; if (v) $(id).value = v; }
@@ -286,6 +302,33 @@ async function toutSupprimer() {
 }
 function nouvelleCase() { const t = $('t_lib').value.trim(); if (!t) return toast('Écris la tâche'); agir('/admin/pointage/modele', { fr: t }, 'Case créée ✓').then(ok => { if (ok) $('t_lib').value = ''; }); }
 function envoyerRappel() { agir('/admin/pointage/rappel', {}, 'Message envoyé ✓'); }
+function moisPlus(n) { const [y, m] = $('mois_sel').value.split('-').map(Number), d = new Date(y, m - 1 + n, 1); $('mois_sel').value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); charger(); }
+const hm = min => Math.floor(min / 60) + 'h' + String(min % 60).padStart(2, '0');
+const jourCourt = ['', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
+function dessinerCalendrier() {
+  const ac = actifs(); const v = $('c_emp').value; $('c_emp').innerHTML = ac.map(e => `<option value="${e.id}">${h(e.nom)}</option>`).join(''); if (v && ac.some(e => String(e.id) === v)) $('c_emp').value = v;
+  const id = +$('c_emp').value, mois = $('mois_sel').value || D.mois; if (!id || !mois) { $('cal').innerHTML = ''; return; }
+  const [y, m] = mois.split('-').map(Number), nb = new Date(y, m, 0).getDate(), premier = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  $('cal_titre').textContent = new Date(y, m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  let html = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<div class="en">${x}</div>`).join('') + '<div class="jr vide"></div>'.repeat(premier), total = 0;
+  window._calJours = {};
+  for (let d = 1; d <= nb; d++) {
+    const iso = `${mois}-${String(d).padStart(2, '0')}`, wd = ((new Date(y, m - 1, d).getDay() + 6) % 7) + 1;
+    const pts = D.pointages.filter(p => p.employe_id === id && p.jour === iso), fait = pts.reduce((t, p) => t + (p.minutes || 0), 0), oubli = pts.some(p => !p.depart);
+    const prevu = D.planning.filter(p => p.employe_id === id && p.jour === wd).reduce((t, p) => t + Math.max(0, (+p.fin.slice(0, 2)) * 60 + (+p.fin.slice(3)) - (+p.debut.slice(0, 2)) * 60 - (+p.debut.slice(3))), 0);
+    total += fait; window._calJours[d] = { iso, wd, pts, fait, prevu };
+    const cls = oubli ? 'oubli' : fait ? 'fait' : (prevu && iso >= D.aujourdhui ? 'prevu' : '');
+    html += `<button class="jr ${cls} ${iso === D.aujourdhui ? 'auj' : ''}" onclick="jourDetail(${d}, this)"><i>${d}</i>${oubli ? '<b>⚠️</b>' : fait ? '<b>' + hm(fait) + '</b>' : (prevu && iso >= D.aujourdhui ? '<b>' + hm(prevu) + '</b>' : '')}</button>`;
+  }
+  $('cal').innerHTML = html;
+  const pr = D.prevu_minutes[id] || 0; $('cal_total').innerHTML = `${hm(total)} <small style="font-size:16px;color:#778;font-weight:400">sur ${hm(pr)} prévues ce mois</small>`;
+}
+function jourDetail(d, el) {
+  document.querySelectorAll('.jr.sel').forEach(x => x.classList.remove('sel')); el.classList.add('sel');
+  const j = window._calJours[d], t = `${jourCourt[j.wd]} ${d}`;
+  const l = j.pts.map(p => `${h(p.lieu || '')} : ${p.arrivee.replace(':', 'h')} → ${p.depart ? p.depart.replace(':', 'h') : '<b style="color:var(--rouge)">départ oublié</b>'}${p.minutes ? ' = <b>' + hm(p.minutes) + '</b>' : ''}`).join('<br>');
+  $('cal_detail').innerHTML = `<b>${t}</b><br>` + (l || (j.prevu ? `Pas encore venu. Prévu : ${hm(j.prevu)}.` : 'Repos.'));
+}
 function voir(id) { document.querySelectorAll('.vue').forEach(v => v.classList.toggle('on', v.id === id)); window.scrollTo(0, 0); }
 async function demarrer() {
   const nom = $('d_nom').value.trim(), tel = $('d_tel').value.trim();
