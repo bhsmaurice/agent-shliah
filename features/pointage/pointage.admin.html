@@ -109,6 +109,7 @@
 
 <div id="v_plan" class="vue"><button class="retour" onclick="voir('v_home')">← Retour</button>
   <div id="planhebdo"></div>
+  <button class="btn" onclick="envoyerRappel()" style="font-size:19px;padding:16px;margin-bottom:14px">📨 M'envoyer le message d'aujourd'hui</button>
   <div class="carte">
     <h2>Les horaires</h2>
     <p class="aide">Sert à comparer « prévu » et « réel » dans le mois.</p>
@@ -284,6 +285,7 @@ async function toutSupprimer() {
   toast('Tout est supprimé ✓'); await charger();
 }
 function nouvelleCase() { const t = $('t_lib').value.trim(); if (!t) return toast('Écris la tâche'); agir('/admin/pointage/modele', { fr: t }, 'Case créée ✓').then(ok => { if (ok) $('t_lib').value = ''; }); }
+function envoyerRappel() { agir('/admin/pointage/rappel', {}, 'Message envoyé ✓'); }
 function voir(id) { document.querySelectorAll('.vue').forEach(v => v.classList.toggle('on', v.id === id)); window.scrollTo(0, 0); }
 async function demarrer() {
   const nom = $('d_nom').value.trim(), tel = $('d_tel').value.trim();

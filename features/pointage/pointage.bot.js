@@ -276,6 +276,10 @@ function routes() {
     res.json({ ok: true });
   }));
   // Cases rapides créées par Levi (texte en français, traduit en anglais)
+  app.post('/admin/pointage/rappel', garde(async (req, res) => {
+    const ok = await envoyerRappel();
+    res.json({ ok: true, message: ok ? 'Message envoyé sur ton WhatsApp ✓' : 'Rien à envoyer aujourd\'hui (personne au planning)' });
+  }));
   app.post('/admin/pointage/modele', garde(async (req, res) => {
     const b = req.body || {}, fr = String(b.fr || '').trim().slice(0, 120);
     if (!fr) return res.json({ ok: false, message: 'Écris la tâche' });
@@ -328,10 +332,48 @@ function routes() {
   });
 }
 
+// ─── Rappel quotidien à Levi (vers 11h) : qui vient aujourd'hui + message prêt à envoyer ───
+async function messageDuJour() {
+  const iso = aujourdhui(), j = jourSemaine(iso);
+  const emps = (await ctx.pool.query('SELECT * FROM pointage_employes WHERE actif=true ORDER BY nom')).rows;
+  const blocs = [];
+  for (const e of emps) {
+    if (ctx.adminPhone && tel9(e.telephone) === tel9(ctx.adminPhone)) continue; // pas le compte de test de Levi
+    const pl = (await ctx.pool.query('SELECT lieu, debut, fin FROM pointage_planning WHERE employe_id=$1 AND jour=$2 ORDER BY debut', [e.id, j])).rows;
+    if (!pl.length) continue;
+    const taches = await tachesDuJour(e, iso);
+    const lieuEn = x => (x === CLAUDE ? "Claude's place" : x);
+    const quand = pl.map(x => `${lieuEn(x.lieu)} ${x.debut}-${x.fin}`).join(', then ');
+    const quandFr = pl.map(x => `${x.lieu} ${x.debut.replace(':', 'h')}-${x.fin.replace(':', 'h')}`).join(' puis ');
+    const liste = taches.map(t => `${t.n}. ${t.libelle}`).join('\n');
+    const pret = `Hello ${e.nom}! Today: ${quand}.${taches.length ? `\n\nYour tasks today:\n${liste}` : ''}\n\nWrite "I'm coming" when you arrive and "I'm going" when you leave. Thank you!`;
+    blocs.push(`👤 *${e.nom}* — ${quandFr}\n${taches.length ? `Tâches choisies : ${taches.length}` : '⚠️ Aucune tâche choisie. Ouvre Pointage ménage → Les tâches.'}\n\n📋 *Message prêt pour lui :*\n${pret}`);
+  }
+  return blocs.length ? `🧹 *Ménage aujourd'hui*\n\n${blocs.join('\n\n──────\n\n')}` : null;
+}
+async function envoyerRappel() {
+  const msg = await messageDuJour();
+  if (msg && ctx.adminPhone) await ctx.sendWhatsApp(ctx.adminPhone, msg);
+  return !!msg;
+}
+function demarrerRappel() {
+  setInterval(async () => {
+    try {
+      const p = paris(new Date());
+      if (p.getHours() !== 11 || p.getMinutes() >= 5) return;
+      const cle = `pointage_rappel_${aujourdhui()}`;
+      if (global[cle]) return;
+      global[cle] = true;
+      await envoyerRappel();
+    } catch (e) { console.error('Pointage — rappel :', e.message); }
+  }, 60 * 1000);
+}
+
 function init(options) {
   ctx = options;
   creerTables().catch(e => console.error('Pointage — tables :', e.message));
   routes();
+  demarrerRappel();
   console.log('Pointage prêt');
   return { handleText };
 }
