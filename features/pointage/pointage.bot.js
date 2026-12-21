@@ -389,6 +389,13 @@ async function unSeulRappel(emp, iso, cle) {
   const r = await ctx.pool.query('INSERT INTO pointage_rappels (employe_id, jour, cle) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING 1', [emp.id, iso, cle]);
   return r.rowCount > 0;
 }
+// Heure de départ habituelle (médiane des 8 dernières semaines, même jour) ; sinon fin du planning
+async function departHabituel(emp, iso, repli) {
+  const r = await ctx.pool.query(`SELECT depart FROM pointage_pointages WHERE employe_id=$1 AND depart IS NOT NULL AND jour < $2::date AND jour >= $2::date - 56 AND EXTRACT(ISODOW FROM jour)=EXTRACT(ISODOW FROM $2::date) ORDER BY jour DESC`, [emp.id, iso]);
+  if (r.rows.length < 3) return repli;
+  const m = r.rows.map(x => minParis(x.depart)).sort((a, b) => a - b);
+  return m[Math.floor(m.length / 2)];
+}
 async function verifierRappels() {
   const iso = aujourdhui(), pn = minParis(new Date()), j = jourSemaine(iso);
   const emps = (await ctx.pool.query('SELECT * FROM pointage_employes WHERE actif=true')).rows;
@@ -400,7 +407,7 @@ async function verifierRappels() {
     // Départ oublié : pointage ouvert et heure de fin du créneau dépassée
     const ouv = pts.find(x => !x.depart);
     if (ouv) {
-      const am = minParis(ouv.arrivee), s = slots.find(x => minHHMM(x.fin) >= am) || slots[slots.length - 1], fin = minHHMM(s.fin);
+      const am = minParis(ouv.arrivee), s = slots.find(x => minHHMM(x.fin) >= am) || slots[slots.length - 1], fin = await departHabituel(e, iso, minHHMM(s.fin));
       const cle = pn >= fin + 90 ? 'depart2' : pn >= fin + 15 ? 'depart1' : null;
       if (cle && await unSeulRappel(e, iso, cle)) {
         await ctx.sendWhatsApp(e.telephone, l === 'fr'
