@@ -21,6 +21,16 @@ const PLANNING_TYPE = [
 ];
 const TACHES_GRAND_LOCAL = ['Clean the kitchen', 'Clean the walls', 'Put toilet paper in the toilets', 'Buy water', 'Clean the upstairs office', 'Clean the downstairs office', 'Clean the windows', 'Clean the entrance'];
 let ctx = null;
+// Traduit une tâche écrite en français en anglais simple (si la clé existe) ; sinon garde le texte tel quel
+async function enAnglais(texte) {
+  if (!ctx || !ctx.anthropicKey || /^[\x00-\x7F]*$/.test(texte) && !/[éèàùçêôî]|\b(le|la|les|des|dans|tous|toutes|chaque|vérifier|nettoyer|acheter)\b/i.test(texte)) return texte;
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': ctx.anthropicKey, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: 'claude-haiku-4-5-20251001', max_tokens: 120, messages: [{ role: 'user', content: 'Translate this cleaning task into very simple English for a cleaner. Reply with only the translation, short, no quotes:\n' + texte }] }) });
+    const j = await r.json(), t = j && j.content && j.content[0] && String(j.content[0].text || '').trim();
+    return t && t.length < 200 ? t : texte;
+  } catch (e) { return texte; }
+}
 
 // ─── Dates (heure de Paris) ───────────────────────────────────
 const pad = n => String(n).padStart(2, '0');
@@ -252,7 +262,9 @@ function routes() {
     const b = req.body || {}, libelle = String(b.libelle || '').trim().slice(0, 200);
     if (!b.employe_id || !libelle) return res.json({ ok: false, message: 'Employée et tâche obligatoires' });
     const j = +b.jour >= 1 && +b.jour <= 7 ? +b.jour : null;
-    await pool.query('INSERT INTO pointage_taches (employe_id, jour, lieu, libelle) VALUES ($1,$2,$3,$4)', [b.employe_id, j, b.lieu ? String(b.lieu).slice(0, 60) : null, libelle]);
+    const emp = (await pool.query('SELECT langue FROM pointage_employes WHERE id=$1', [b.employe_id])).rows[0];
+    const texteFinal = emp && emp.langue === 'fr' ? libelle : await enAnglais(libelle);
+    await pool.query('INSERT INTO pointage_taches (employe_id, jour, lieu, libelle) VALUES ($1,$2,$3,$4)', [b.employe_id, j, b.lieu ? String(b.lieu).slice(0, 60) : null, texteFinal]);
     res.json({ ok: true });
   }));
   // Liste toute prête pour le grand local (en anglais simple)
