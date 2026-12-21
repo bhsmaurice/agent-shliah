@@ -126,7 +126,7 @@
 <script>
 const JOURS = ['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 let PW = '', D = null;
-try { const m = /access=([^&]+)/.exec(location.hash); if (m) { PW = decodeURIComponent(m[1]); sessionStorage.setItem('pw', PW); history.replaceState(null, '', location.pathname); } else PW = sessionStorage.getItem('pw') || ''; } catch (e) {}
+try { const m = /access=([^&]+)/.exec(location.hash); if (m) { PW = decodeURIComponent(m[1]); localStorage.setItem('pw', PW); history.replaceState(null, '', location.pathname); } else PW = localStorage.getItem('pw') || ''; } catch (e) {}
 const $ = id => document.getElementById(id);
 const h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dur = m => Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0');
@@ -134,7 +134,7 @@ function toast(t) { const m = $('msg'); m.textContent = t; m.style.display = 'bl
 async function api(url, body) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, password: PW }) };
   const r = await fetch(url + (body === undefined ? (url.includes('?') ? '&' : '?') + 'password=' + encodeURIComponent(PW) : ''), opt);
-  if (r.status === 401) { PW = ''; try { sessionStorage.removeItem('pw'); } catch (e) {} throw new Error('Mot de passe incorrect'); }
+  if (r.status === 401) { PW = ''; try { localStorage.removeItem('pw'); } catch (e) {} throw new Error('Mot de passe incorrect'); }
   return r.json();
 }
 async function charger() {
@@ -142,7 +142,7 @@ async function charger() {
   try {
     const r = await api('/admin/pointage/data?mois=' + ($('mois_sel').value || ''));
     if (!r.ok) return toast(r.message || 'Erreur');
-    try { sessionStorage.setItem('pw', PW); } catch (e) {}
+    try { localStorage.setItem('pw', PW); } catch (e) {}
     D = r; if (!$('mois_sel').value) $('mois_sel').value = r.mois; if (!$('p_jour').value) $('p_jour').value = r.aujourdhui;
     dessiner();
   } catch (e) { toast(e.message); }
