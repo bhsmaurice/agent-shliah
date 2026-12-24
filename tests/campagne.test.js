@@ -1,0 +1,115 @@
+'use strict';
+// Nécessite une base Postgres de test : TEST_DATABASE_URL=postgres://… node --test tests/campagne.test.js
+const test = require('node:test'), assert = require('node:assert/strict');
+const camp = require('../features/campagne/campagne.bot');
+
+test('CSV : en-tête, doublons et lignes sans numéro ignorés', () => {
+  const r = camp.lireCSV('\uFEFFtelephone;prenom;nom\n0612345678;David;Test\n+33 6 12 34 56 78;Double;Test\n;Sans;Numero\n0698765432;"Léa";Test');
+  assert.deepEqual(r.personnes.map(p => p.phone), ['33612345678', '33698765432']);
+  assert.equal(r.personnes[1].prenom, 'Léa');
+  assert.equal(r.ignores, 1);
+});
+
+test('STOP reconnu seulement quand il est seul', () => {
+  for (const t of ['STOP', ' stop. ', 'Désabonner']) assert.ok(camp.RE_STOP.test(t));
+  for (const t of ['Merci !', 'ne stop pas', 'stop à la pluie']) assert.ok(!camp.RE_STOP.test(t));
+});
+
+test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
+  const { Pool } = require('pg');
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  await pool.query(`DROP TABLE IF EXISTS campagne_etat, campagne_envois, campagne_stop, campagne_reponses, contacts, conversations, sms_stop`);
+  await pool.query(`CREATE TABLE contacts (phone TEXT UNIQUE, abonne_chabbat BOOLEAN, abonne_evenements BOOLEAN)`);
+  await pool.query(`CREATE TABLE conversations (phone TEXT, question TEXT, reponse TEXT)`);
+  await pool.query(`CREATE TABLE sms_stop (phone TEXT PRIMARY KEY)`);
+
+  const ADMIN = '33700000000', meta = [], textes = [], boutons = [], mails = [];
+  let reponseMeta = () => null, n = 0, chabbat = false;
+  const vraiFetch = global.fetch, vraiDate = Date;
+  global.fetch = async (url, o) => {
+    const c = JSON.parse(o.body); meta.push(c);
+    const e = reponseMeta(c);
+    return { status: e ? 400 : 200, json: async () => (e ? { error: e } : { messages: [{ id: 'wamid.' + (++n) }] }) };
+  };
+  let maintenant = new vraiDate('2026-12-24T18:00:00+01:00').getTime();
+  global.Date = class extends vraiDate { constructor(...a) { super(...(a.length ? a : [maintenant])); } static now() { return maintenant; } };
+  try {
+    const m = camp.init({ pool, demarrer: false, delai: 0, isAdmin: f => f === ADMIN, adminPhone: ADMIN, phoneNumberId: 'x', whatsappToken: 'x',
+      sendWhatsApp: async (to, t) => { textes.push([to, t]); }, sendWhatsAppButtons: async (to, t, b) => { boutons.push([t, b.map(x => x.id)]); },
+      envoyerEmail: async e => { mails.push(e); }, enChabbat: async () => chabbat,
+      downloadMedia: async () => ({ buffer: Buffer.from('telephone;prenom;nom\n' + Array.from({ length: 300 }, (_, i) => `336${String(10000000 + i)};P${i};N${i}`).join('\n')) }) });
+    await m.pret;
+    const compte = async s => (await pool.query(`SELECT COUNT(*)::int n FROM campagne_envois WHERE statut=$1`, [s])).rows[0].n;
+
+    // Un inconnu ne peut rien commander
+    assert.equal(await m.handleText('33611111111', 'campagne'), false);
+    await m.handleBouton('33611111111', 'camp_oui');
+    assert.equal(textes.length, 0);
+
+    // Fichier → liste ; lancement refusé sans essai
+    assert.equal(await m.handleDocument({ from: ADMIN, document: { id: '1', filename: 'campagne-liste.csv' } }), true);
+    assert.equal(await compte('attente'), 300);
+    assert.equal(await m.handleDocument({ from: ADMIN, document: { id: '1', filename: 'nigoun.mp3' } }), false);
+    await m.handleBouton(ADMIN, 'camp_oui');
+    assert.match(textes.at(-1)[1], /essai/);
+
+    // Modèle pas encore validé par Meta
+    reponseMeta = () => ({ code: 132001, message: 'Template does not exist' });
+    await m.handleBouton(ADMIN, 'camp_essai');
+    assert.match(textes.at(-1)[1], /pas encore accepté/);
+    reponseMeta = () => null;
+    await m.handleBouton(ADMIN, 'camp_essai');
+    assert.equal(meta.at(-1).to, ADMIN);
+    assert.equal(meta.at(-1).template.name, 'fin_annee_2026_merci');
+
+    // Confirmation demandée, puis rien avant dimanche 11 h
+    await m.handleBouton(ADMIN, 'camp_lancer');
+    assert.deepEqual(boutons.at(-1)[1], ['camp_oui', 'camp_annuler']);
+    await pool.query(`INSERT INTO campagne_stop VALUES ('33610000005')`);
+    await m.handleBouton(ADMIN, 'camp_oui');
+    await new Promise(r => setTimeout(r, 100));
+    assert.equal(await compte('envoye'), 0);
+
+    // Dimanche 11 h 05, mais « Chabbat » : rien ; puis limite Meta : la personne reste en attente
+    maintenant = new vraiDate('2026-12-27T11:05:00+01:00').getTime();
+    chabbat = true; await camp.tour(); assert.equal(await compte('envoye'), 0); chabbat = false;
+    reponseMeta = () => ({ code: 131048, message: 'limit' });
+    await camp.tour(); assert.equal(await compte('attente'), 300);
+    reponseMeta = () => null;
+    await camp.tour(); assert.equal(await compte('envoye'), 0); // attend 1 h
+    maintenant += 61 * 60 * 1000;
+
+    // 240 maximum par 24 h, sans doublon
+    await Promise.all([camp.tour(), camp.tour()]);
+    assert.equal(await compte('envoye'), camp.MAX_24H);
+    await camp.tour(); assert.equal(await compte('envoye'), camp.MAX_24H);
+
+    // Réponse : l'admin est prévenu une seule fois, le bot continue de répondre
+    const msg = { id: 'r1', from: '33610000001', type: 'text', text: { body: 'Merci Rav <3' } };
+    assert.equal(await m.handleMessage(msg), false);
+    const avis = meta.at(-1); assert.equal(avis.to, ADMIN); assert.match(avis.text.body, /P1 N1/); assert.match(avis.text.body, /Merci Rav/);
+    const avant = meta.length; await m.handleMessage(msg); assert.equal(meta.length, avant);
+    // L'avis n'arrive pas (24 h) → e-mail, texte échappé
+    const w = (await pool.query(`SELECT avis_wamid FROM campagne_reponses WHERE msg_id='r1'`)).rows[0].avis_wamid;
+    await m.handleStatuses([{ id: w, status: 'failed', errors: [{ code: 131047 }] }]);
+    assert.equal(mails.length, 1); assert.match(mails[0].html, /&lt;3/);
+    // Quelqu'un hors campagne : on ne touche à rien
+    assert.equal(await m.handleMessage({ id: 'r2', from: '33699999999', type: 'text', text: { body: 'stop' } }), false);
+
+    // STOP
+    await pool.query(`INSERT INTO contacts VALUES ('33610000002', TRUE, TRUE)`);
+    assert.equal(await m.handleMessage({ id: 'r3', from: '33610000002', type: 'text', text: { body: 'Stop' } }), true);
+    assert.ok((await m.numerosStop()).has('33610000002'));
+    assert.equal((await pool.query(`SELECT abonne_chabbat a FROM contacts`)).rows[0].a, false);
+
+    // Le lendemain : la suite, sauf la personne STOP
+    await pool.query(`UPDATE campagne_envois SET envoye_le = envoye_le - INTERVAL '25 hours' WHERE envoye_le IS NOT NULL`);
+    maintenant += 24 * 3600 * 1000;
+    await camp.tour();
+    assert.equal(await compte('envoye'), 299);
+    assert.equal((await pool.query(`SELECT statut FROM campagne_envois WHERE phone='33610000005'`)).rows[0].statut, 'attente');
+    assert.equal((await pool.query(`SELECT statut FROM campagne_etat`)).rows[0].statut, 'finie');
+    const cibles = meta.filter(c => c.type === 'template' && c.to !== ADMIN).map(c => c.to);
+    assert.equal(new Set(cibles).size, 299);
+  } finally { global.fetch = vraiFetch; global.Date = vraiDate; await pool.end(); }
+});
