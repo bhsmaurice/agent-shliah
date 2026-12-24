@@ -1658,6 +1658,12 @@ app.post('/webhook', async (req, res) => {
   const body = req.body;
   if (body.object === 'whatsapp_business_account') {
     const message = body.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
+    // CAMPAGNE — échecs signalés par Meta, réponses et STOP : voir features/campagne/
+    try {
+      const valeur = body.entry?.[0]?.changes?.[0]?.value;
+      if (valeur?.statuses) await campagne.handleStatuses(valeur.statuses);
+      if (message && await campagne.handleMessage(message)) return;
+    } catch (e) { console.error('Campagne webhook :', e.message); }
        if (message && message.type === 'button') { await handleBoutonTemplate(message); return; }
     if (message && message.type === 'interactive') {
       const from = message.from, msgId = message.id;
@@ -1673,6 +1679,7 @@ app.post('/webhook', async (req, res) => {
       if (buttonId && buttonId.indexOf('post_') === 0) { await posts.handleBouton(from, buttonId); return; }
       if (buttonId && buttonId.indexOf('rep_') === 0) { await repertoire.handleBouton(from, buttonId); return; }
       if (buttonId && buttonId.indexOf('radio_') === 0) { await radio.handleBouton(from, buttonId); return; }
+      if (buttonId && buttonId.indexOf('camp_') === 0) { await campagne.handleBouton(from, buttonId); return; }
       if (buttonId && buttonId.indexOf('sms_') === 0) { await smsBot.handleBouton(from, buttonId); return; }
             if (buttonId && buttonId.indexOf('tsedaka_') === 0) { await gererBoutonTsedaka(from, buttonId); return; }
       if (buttonId && buttonId.indexOf('inscription_') === 0) { await gererBoutonInscription(from, buttonId); return; }
@@ -1754,6 +1761,7 @@ app.post('/webhook', async (req, res) => {
     // RADIO — fichier audio envoyé comme document (mp3, m4a…)
     if (message && message.type === 'document') {
       const inserted = await pool.query('INSERT INTO messages_traites (msg_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING msg_id', [message.id]).catch(() => ({ rows: [1] }));
+      if (inserted.rows.length && await campagne.handleDocument(message)) return;
       if (inserted.rows.length) await radio.handleMedia(message.from, message);
       return;
     }
@@ -1773,6 +1781,8 @@ app.post('/webhook', async (req, res) => {
       if (await newsletter.handleText(from, text)) return;
       // POSTS INSTA/FACEBOOK — mot-clé « post » (admin)
       if (await posts.handleText(from, text)) return;
+      // CAMPAGNE — mot-clé « campagne » (admin)
+      if (await campagne.handleText(from, text)) return;
       // SMS — mot-clé « sms » (admin)
       if (await smsBot.handleText(from, text)) return;
       // POINTAGE — l'employée de ménage (« arrivée », « départ », « fait 1 3 ») ; admin : « heures »
@@ -2561,6 +2571,7 @@ app.post('/admin/broadcast/send', async (req, res) => {
     else if (cible === 'abonnes_evenements') { const r = await pool.query('SELECT phone FROM contacts WHERE abonne_evenements=TRUE'); phones = r.rows.map(r => r.phone); }
     else if (cible === 'abonnes_chabbat') { const r = await pool.query('SELECT phone FROM contacts WHERE abonne_chabbat=TRUE'); phones = r.rows.map(r => r.phone); }
     else { const r = await pool.query('SELECT DISTINCT phone FROM conversations ORDER BY phone'); phones = r.rows.map(r => r.phone); }
+    if (!phone_unique) { const stops = await campagne.numerosStop(); phones = phones.filter(p => !stops.has(p)); }
     if (phones.length === 0) return res.json({ ok: false, message: "Aucun contact trouvé" });
     let envoyes = 0, erreurs = 0;
     for (const phone of phones) {
@@ -3518,6 +3529,8 @@ async function repondreParSMS(phone, text) {
 }
 const smsFeature = require('./features/sms/sms.server').init({ app, pool, adminPassword: ADMIN_PASSWORD, publicBaseUrl: PUBLIC_BASE_URL, phoneNumberId: PHONE_NUMBER_ID, whatsappToken: WHATSAPP_TOKEN, repondre: repondreParSMS });
 const smsBot = require('./features/sms/sms.bot').init({ sms: smsFeature, sendWhatsApp, sendWhatsAppButtons, isAdmin: isAuthorizedAdminCerfa, publicBaseUrl: PUBLIC_BASE_URL });
+// CAMPAGNE — message de fin d'année à la communauté (commande WhatsApp « campagne ») : voir features/campagne/
+const campagne = require('./features/campagne/campagne.bot').init({ pool, sendWhatsApp, sendWhatsAppButtons, envoyerEmail, isAdmin: isAuthorizedAdminCerfa, adminPhone: ADMIN_PHONE, whatsappToken: WHATSAPP_TOKEN, phoneNumberId: PHONE_NUMBER_ID, downloadMedia: telechargerMediaWhatsApp, enChabbat: smsFeature.enChabbat });
 
 initDB().then(async () => {
   await lettresFeature.ensureDB();
