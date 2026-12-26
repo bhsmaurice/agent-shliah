@@ -2843,12 +2843,12 @@ Chabbat Chalom à toute la communauté ! 🌟
   </div>
   <div class="card">
     <div class="card-title">Configuration serveur</div>
-    <div class="config-note">⚠️ Entrez l'adresse Railway et le mot de passe admin une seule fois — ils seront mémorisés.</div>
+    <div class="config-note">Écris juste le mot de passe, puis Sauvegarder. L'adresse se remplit toute seule. À faire une fois sur chaque appareil.</div>
     <div class="field"><label>Adresse du serveur Railway</label><input type="text" id="server-url" placeholder="https://agent-shliah-production.up.railway.app"></div>
     <div class="field"><label>Mot de passe admin Railway</label><input type="password" id="admin-pw-config" placeholder="••••••••"></div>
     <button class="btn-main" onclick="sauvegarderConfig()">💾 Sauvegarder</button>
     <div class="alert ok" id="alert-config"></div>
-    <div style="margin-top:18px"><div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px">URL actuelle</div><div class="url-display" id="current-url">Non configurée</div></div>
+    <div style="margin-top:18px"><div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px">URL actuelle</div><div class="url-display" id="current-url">https://agent-shliah-production.up.railway.app</div></div>
   </div>
   <div class="card">
     <div class="card-title">🔒 PIN Administrateur</div>
@@ -3125,7 +3125,7 @@ async function changerPin(type){const isA=type==='admin',np=document.getElementB
 // ══ UTILS ══
 let catSelected='priere',editCatSelected='priere',allInfos=[],allDemandes=[],allHistoires=[],filterCat='tous',filterDemande='tous';
 let selectModeActive=false,selectedIds=new Set(),corbeilleSelectMode=false,corbeilleSelectedIds=new Set();
-function getUrl(){return(localStorage.getItem('railway_url')||'').replace(/\/$/,'');}
+function getUrl(){return(localStorage.getItem('railway_url')||PIN_SERVER_DEFAULT).replace(/\/$/,'');}
 function ouvrirLettresSeferTorah(){const base=getUrl()||'https://agent-shliah-production.up.railway.app';const pw=getAdminPw();window.open(base+'/lettres-sefer-torah'+(pw?'#access='+encodeURIComponent(pw):''),'_blank','noopener');}
 function getAdminPw(){return localStorage.getItem('railway_admin_pw')||'';}
 function toggleSidebar(force){const sb=document.getElementById('app-sidebar'),ov=document.getElementById('sidebar-overlay');const open=force!==undefined?force:!sb.classList.contains('mobile-open');sb.classList.toggle('mobile-open',open);ov.classList.toggle('active',open);}
@@ -3899,7 +3899,24 @@ function fermerModalFicheContact(){document.getElementById('modal-fiche-contact'
 function closeModalFicheContact(e){if(e.target===document.getElementById('modal-fiche-contact'))fermerModalFicheContact();}
 function ouvrirEnvoiRapideDepuisFiche(){fermerModalFicheContact();ouvrirEnvoiRapide(ficheContactPhone);}
 // ══ CONFIG ══
-function sauvegarderConfig(){const pw=document.getElementById('admin-pw-config').value.trim();if(pw)localStorage.setItem('railway_admin_pw',pw);const url=document.getElementById('server-url').value.trim().replace(/\/$/,'');if(!url)return;localStorage.setItem('railway_url',url);document.getElementById('current-url').textContent=url;const al=document.getElementById('alert-config');al.className='alert ok';al.style.display='block';al.textContent='✓ Adresse sauvegardée !';setTimeout(()=>al.style.display='none',2000);}
+async function sauvegarderConfig(){
+  const al=document.getElementById('alert-config'),dire=(ok,t)=>{al.className='alert '+(ok?'ok':'err');al.style.display='block';al.textContent=t;};
+  const pw=document.getElementById('admin-pw-config').value.trim();
+  const url=(document.getElementById('server-url').value.trim()||PIN_SERVER_DEFAULT).replace(/\/$/,'');
+  if(!pw)return dire(false,'Écris le mot de passe, puis appuie sur Sauvegarder.');
+  dire(true,'Vérification…');
+  try{
+    const r=await fetch(url+'/admin/stories/session',{method:'POST',headers:{'Content-Type':'application/json','X-Admin-Password':pw},body:'{}'});
+    if(r.status===401||r.status===403)return dire(false,'❌ Mot de passe incorrect. Rien n\'a été changé.');
+    if(r.status===429)return dire(false,'⏳ Trop d\'essais. Réessaie dans 30 minutes.');
+    if(!r.ok)return dire(false,'Le serveur ne répond pas bien. Réessaie dans un instant.');
+  }catch(e){return dire(false,'Pas de connexion au serveur. Réessaie dans un instant.');}
+  try{localStorage.setItem('railway_admin_pw',pw);localStorage.setItem('railway_url',url);if(localStorage.getItem('railway_admin_pw')!==pw)throw 0;}
+  catch(e){return dire(false,'Ce navigateur refuse de mémoriser (navigation privée ?). Ouvre l\'admin dans une fenêtre normale.');}
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+  document.getElementById('server-url').value=url;document.getElementById('current-url').textContent=url;
+  dire(true,'✅ C\'est bon, mémorisé sur cet appareil.');
+}
 function showOk(msg){const el=document.getElementById('alert-ok');el.textContent=msg;el.className='alert ok';el.style.display='block';}
 function showErr(msg){const el=document.getElementById('alert-err');el.textContent=msg;el.className='alert err';el.style.display='block';}
 // ══ EXPORT ══
