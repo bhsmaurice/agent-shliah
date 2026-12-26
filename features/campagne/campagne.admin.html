@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivi de la campagne — Beth Habad S Maurice</title>
+<style>
+  :root { --bleu:#0B1B3F; --fond:#f4f5f8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Heebo,system-ui,-apple-system,sans-serif; background:var(--fond); color:#1b1f2a; font-size:17px; }
+  main { max-width:760px; margin:0 auto; padding:16px 14px 40px; }
+  h1 { font-size:25px; margin:4px 4px 2px; color:var(--bleu); }
+  #etat { margin:0 4px 14px; color:#556; }
+  .barre { height:16px; border-radius:8px; background:#dfe2ea; overflow:hidden; margin:0 0 18px; } .barre i { display:block; height:100%; background:#1f8a4c; }
+  .tuiles { display:grid; gap:13px; }
+  button { font:inherit; cursor:pointer; }
+  .tuile { border:0; border-radius:22px; padding:16px 18px; color:#fff; font-size:23px; font-weight:700; text-align:left; box-shadow:0 3px 8px rgba(0,0,0,.16); display:flex; align-items:center; gap:16px; width:100%; }
+  .tuile span { font-size:42px; line-height:1; } .tuile b { margin-left:auto; font-size:36px; }
+  .retour { width:100%; border:0; background:#fff; color:var(--bleu); font-size:19px; font-weight:700; padding:16px; border-radius:14px; margin-bottom:14px; box-shadow:0 1px 4px rgba(0,0,0,.1); }
+  input { font:inherit; padding:14px; border:1px solid #bcc2d0; border-radius:12px; width:100%; margin:10px 0; background:#fff; }
+  .p { background:#fff; border-radius:14px; padding:14px 16px; margin-bottom:9px; box-shadow:0 1px 3px rgba(0,0,0,.07); }
+  .p b { font-size:19px; } .p small { display:block; color:#5d6577; font-size:15px; margin-top:3px; }
+  .p q { display:block; quotes:none; background:#eef3fb; border-radius:10px; padding:9px 12px; margin-top:8px; white-space:pre-line; overflow-wrap:anywhere; }
+  .aide { color:#5d6577; font-size:15px; margin:6px 4px 12px; }
+  .btn { background:var(--bleu); color:#fff; border:0; border-radius:12px; padding:15px; font-weight:700; width:100%; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <form id="login" hidden><h1>Suivi de la campagne</h1><input type="password" id="pw" autocomplete="current-password" placeholder="Mot de passe admin" aria-label="Mot de passe admin"><button class="btn">Entrer</button></form>
+  <p id="err" role="alert" class="aide"></p>
+  <section id="toutes" hidden><h1>📢 Mes campagnes</h1><p class="aide">Appuie sur une campagne.</p><div class="tuiles" id="camps"></div></section>
+  <section id="home" hidden><button class="retour" id="autres">← Toutes mes campagnes</button><h1 id="nomcamp"></h1><p id="etat"></p><div class="barre"><i id="av"></i></div><div class="tuiles" id="tuiles"></div></section>
+  <section id="liste" hidden><button class="retour" id="ret">← Retour</button><h1 id="titre"></h1><p class="aide" id="note"></p><input id="cherche" type="search" placeholder="Chercher un nom" aria-label="Chercher un nom"><div id="gens"></div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+let PW = '', gens = [], etat = '', vue = null, camps = [], id = '', choix = false;
+const lire = () => { try { return localStorage.getItem('pw') || ''; } catch (e) { return ''; } };
+const garder = v => { try { v ? localStorage.setItem('pw', v) : localStorage.removeItem('pw'); } catch (e) {} };
+const quand = d => d ? new Date(d).toLocaleString('fr-FR', { weekday:'long', day:'numeric', month:'long', hour:'2-digit', minute:'2-digit', timeZone:'Europe/Paris' }) : '';
+const POURQUOI = { 131026:'Ce numéro ne peut pas recevoir le message (souvent : pas de WhatsApp)', 131049:'WhatsApp a choisi de ne pas livrer ce message à cette personne', 131050:'Cette personne ne veut pas de messages de ce type' };
+const pourquoi = e => POURQUOI[parseInt(e, 10)] || ('Raison donnée : ' + (e || 'inconnue'));
+const parti = p => p.statut === 'envoye' || p.statut === 'envoi';
+const BLOCS = [
+  { id:'recu', ico:'✅', nom:'Reçu', c:'#1f6fb5', f:p => parti(p) && p.recu_le, d:'recu_le', t:'Reçu' },
+  { id:'lu', ico:'👀', nom:'Lu', c:'#1f8a4c', f:p => parti(p) && p.lu_le, d:'lu_le', t:'Lu', note:'Les personnes qui ont coupé les coches bleues ne sont pas ici, même si elles ont lu.' },
+  { id:'rep', ico:'💬', nom:'A répondu', c:'#7a4fb0', f:p => p.reponses && !p.stop_le, d:'repondu_le', t:'Répondu' },
+  { id:'non', ico:'❌', nom:'Pas passé', c:'#b8392b', f:p => p.statut === 'erreur' },
+  { id:'stop', ico:'🚫', nom:'STOP', c:'#555d6e', f:p => p.stop_le, d:'stop_le', t:'STOP', note:'Ces personnes ne recevront plus tes messages.' },
+  { id:'att', ico:'⏳', nom:'Pas encore envoyé', c:'#a8650a', f:p => p.statut === 'attente' && !p.stop_le },
+];
+const ETATS = { prete:'Pas encore lancée', en_cours:'En cours d\'envoi 🚀', pause:'En pause ⏸️', finie:'Terminée ✅' };
+function dessiner() {
+  const n = gens.filter(parti).length;
+  $('login').hidden = true; $('toutes').hidden = !choix; $('home').hidden = choix || !!vue; $('liste').hidden = choix || !vue;
+  $('autres').hidden = camps.length < 2;
+  $('camps').innerHTML = camps.map(c => `<button class="tuile" style="background:var(--bleu)" data-c="${h(c.id)}"><span>📢</span>${h(c.titre)}</button>`).join('');
+  $('etat').textContent = (ETATS[etat] || etat) + ' · ' + n + ' envoyés sur ' + gens.length;
+  $('av').style.width = (gens.length ? 100 * n / gens.length : 0) + '%';
+  $('tuiles').innerHTML = BLOCS.map(b => `<button class="tuile" style="background:${b.c}" data-v="${b.id}"><span>${b.ico}</span>${b.nom}<b>${gens.filter(b.f).length}</b></button>`).join('');
+  if (vue) lister();
+}
+function lister() {
+  const b = BLOCS.find(x => x.id === vue), s = $('cherche').value.trim().toLowerCase();
+  let l = gens.filter(b.f);
+  $('titre').textContent = `${b.ico} ${b.nom} : ${l.length}`; $('note').textContent = b.note || '';
+  if (b.d) l.sort((x, y) => new Date(y[b.d]) - new Date(x[b.d]));
+  if (s) l = l.filter(p => `${p.prenom} ${p.nom} ${p.phone}`.toLowerCase().includes(s));
+  $('gens').innerHTML = l.map(p => `<div class="p"><b>${h([p.prenom, p.nom].filter(Boolean).join(' ') || 'Sans nom')}</b><small>+${h(p.phone)}</small>`
+    + (b.d ? `<small>${b.t} ${h(quand(p[b.d]))}</small>` : '') + (b.id === 'non' ? `<small>${h(pourquoi(p.erreur))}</small>` : '')
+    + (b.id === 'rep' ? p.reponses.filter(Boolean).map(r => `<q>${h(r)}</q>`).join('') : '') + '</div>').join('') || '<p class="aide">Personne pour l\'instant.</p>';
+}
+async function charger() {
+  if (!PW) { $('login').hidden = false; return; }
+  try {
+    const r = await fetch('/admin/campagne/data?id=' + encodeURIComponent(id), { headers: { 'X-Admin-Password': PW } });
+    if (r.status === 401) { PW = ''; garder(''); $('login').hidden = false; $('home').hidden = $('liste').hidden = $('toutes').hidden = true; throw new Error('Mot de passe incorrect.'); }
+    const d = await r.json(); if (!r.ok) throw new Error(d.error || d.message);
+    gens = d.personnes; etat = d.etat; camps = d.campagnes; id = d.id; $('nomcamp').textContent = '📢 ' + d.titre; garder(PW); $('err').textContent = ''; dessiner();
+  } catch (e) { $('err').textContent = e.message === 'Failed to fetch' ? 'Pas de connexion. Réessaie dans un instant.' : e.message; }
+}
+$('login').onsubmit = e => { e.preventDefault(); PW = $('pw').value; $('pw').value = ''; charger(); };
+$('tuiles').onclick = e => { const t = e.target.closest('[data-v]'); if (t) { vue = t.dataset.v; $('cherche').value = ''; dessiner(); scrollTo(0, 0); } };
+$('autres').onclick = () => { choix = true; dessiner(); scrollTo(0, 0); };
+$('camps').onclick = e => { const t = e.target.closest('[data-c]'); if (t) { id = t.dataset.c; choix = false; vue = null; charger(); scrollTo(0, 0); } };
+$('ret').onclick = () => { vue = null; dessiner(); scrollTo(0, 0); };
+$('cherche').oninput = lister;
+const m = /access=([^&]+)/.exec(location.hash);
+if (m) { PW = decodeURIComponent(m[1]); history.replaceState(null, '', location.pathname); } else PW = lire();
+charger(); setInterval(() => { if (PW && !document.hidden) charger(); }, 60000);
+</script>
+</body>
+</html>

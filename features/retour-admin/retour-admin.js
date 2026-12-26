@@ -14,6 +14,7 @@ const PAGES = new Set([
   '/admin/stories',
   '/admin/community',
   '/admin/sms',
+  '/admin/campagne',
   '/admin/repertoire',
   '/tsedaka',
   '/lettres-sefer-torah',

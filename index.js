@@ -1660,8 +1660,8 @@ app.post('/webhook', async (req, res) => {
     const message = body.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
     // CAMPAGNE — échecs signalés par Meta, réponses et STOP : voir features/campagne/
     try {
-      const valeur = body.entry?.[0]?.changes?.[0]?.value;
-      if (valeur?.statuses) await campagne.handleStatuses(valeur.statuses);
+      // Meta regroupe parfois plusieurs accusés dans un seul envoi : on les lit tous
+      for (const en of body.entry || []) for (const ch of en.changes || []) if (ch.value?.statuses) await campagne.handleStatuses(ch.value.statuses);
       if (message && await campagne.handleMessage(message)) return;
     } catch (e) { console.error('Campagne webhook :', e.message); }
        if (message && message.type === 'button') { await handleBoutonTemplate(message); return; }
@@ -3531,7 +3531,7 @@ async function repondreParSMS(phone, text) {
 const smsFeature = require('./features/sms/sms.server').init({ app, pool, adminPassword: ADMIN_PASSWORD, publicBaseUrl: PUBLIC_BASE_URL, phoneNumberId: PHONE_NUMBER_ID, whatsappToken: WHATSAPP_TOKEN, repondre: repondreParSMS });
 const smsBot = require('./features/sms/sms.bot').init({ sms: smsFeature, sendWhatsApp, sendWhatsAppButtons, isAdmin: isAuthorizedAdminCerfa, publicBaseUrl: PUBLIC_BASE_URL });
 // CAMPAGNE — message de fin d'année à la communauté (commande WhatsApp « campagne ») : voir features/campagne/
-const campagne = require('./features/campagne/campagne.bot').init({ pool, sendWhatsApp, sendWhatsAppButtons, envoyerEmail, isAdmin: isAuthorizedAdminCerfa, adminPhone: ADMIN_PHONE, whatsappToken: WHATSAPP_TOKEN, phoneNumberId: PHONE_NUMBER_ID, downloadMedia: telechargerMediaWhatsApp, enChabbat: smsFeature.enChabbat });
+const campagne = require('./features/campagne/campagne.bot').init({ app, adminPassword: ADMIN_PASSWORD, pool, sendWhatsApp, sendWhatsAppButtons, envoyerEmail, isAdmin: isAuthorizedAdminCerfa, adminPhone: ADMIN_PHONE, whatsappToken: WHATSAPP_TOKEN, phoneNumberId: PHONE_NUMBER_ID, downloadMedia: telechargerMediaWhatsApp, enChabbat: smsFeature.enChabbat });
 
 initDB().then(async () => {
   await lettresFeature.ensureDB();

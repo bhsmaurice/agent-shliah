@@ -19,7 +19,9 @@
 const { normaliserTel, telLisible } = require('../sms/sms.core');
 
 const CAMPAGNE = {
+  // Nouvelle campagne = nouvel « id » et nouveau « titre » : l'ancienne reste dans l'historique de l'admin
   id: 'fin_annee_2026',
+  titre: "Fin d'année 2026",
   modele: 'fin_annee_2026_belle_annee',
   video: true, // le modèle a une vidéo en haut
   langue: 'fr',
@@ -39,11 +41,16 @@ async function ensureDB() {
     campagne TEXT, phone TEXT, prenom TEXT, nom TEXT, statut TEXT NOT NULL DEFAULT 'attente',
     wamid TEXT, erreur TEXT, envoye_le TIMESTAMPTZ, a_repondu BOOLEAN DEFAULT FALSE, PRIMARY KEY (campagne, phone))`);
   await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS essai_modele TEXT`);
+  await q(`CREATE TABLE IF NOT EXISTS campagne_statuts (wamid TEXT, statut TEXT, le TIMESTAMPTZ, erreur TEXT, PRIMARY KEY (wamid, statut))`);
   await q(`CREATE TABLE IF NOT EXISTS campagne_video (campagne TEXT PRIMARY KEY, contenu BYTEA NOT NULL, media_id TEXT, media_le TIMESTAMPTZ)`);
   await q(`CREATE INDEX IF NOT EXISTS campagne_envois_wamid ON campagne_envois (wamid)`);
   await q(`CREATE TABLE IF NOT EXISTS campagne_stop (phone TEXT PRIMARY KEY, created_at TIMESTAMPTZ DEFAULT NOW())`);
   await q(`CREATE TABLE IF NOT EXISTS campagne_reponses (msg_id TEXT PRIMARY KEY, phone TEXT, avis TEXT, avis_wamid TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
-  await q(`INSERT INTO campagne_etat (campagne) VALUES ($1) ON CONFLICT DO NOTHING`, [CAMPAGNE.id]);
+  await q(`ALTER TABLE campagne_reponses ADD COLUMN IF NOT EXISTS texte TEXT`);
+  await q(`ALTER TABLE campagne_reponses ADD COLUMN IF NOT EXISTS campagne TEXT`);
+  await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS titre TEXT`);
+  await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS creee_le TIMESTAMPTZ DEFAULT NOW()`);
+  await q(`INSERT INTO campagne_etat (campagne, titre) VALUES ($1,$2) ON CONFLICT (campagne) DO UPDATE SET titre=EXCLUDED.titre`, [CAMPAGNE.id, CAMPAGNE.titre]);
 }
 
 // ─── WhatsApp ─────────────────────────────────────────────────
@@ -78,7 +85,8 @@ async function preparerVideo() {
   await q('UPDATE campagne_video SET media_id=$2, media_le=NOW() WHERE campagne=$1', [CAMPAGNE.id, d.id]);
   return d.id;
 }
-const envoyerModele = (to, videoId) => appelMeta({ to, type: 'template', template: {
+// biz_opaque_callback_data : Meta le renvoie avec « reçu » et « lu », pour reconnaître la campagne
+const envoyerModele = (to, videoId) => appelMeta({ to, type: 'template', biz_opaque_callback_data: 'campagne:' + CAMPAGNE.id, template: {
   name: CAMPAGNE.modele, language: { code: CAMPAGNE.langue },
   ...(videoId ? { components: [{ type: 'header', parameters: [{ type: 'video', video: { id: videoId } }] }] } : {}),
 } });
@@ -188,7 +196,7 @@ async function handleMessage(message) {
   if (!r.rows.length) return false;
   const texte = message.type === 'text' ? message.text.body : message.type === 'reaction' ? (message.reaction && message.reaction.emoji) || '' : `[${message.type === 'audio' ? 'message vocal' : message.type}]`;
   const stop = message.type === 'text' && RE_STOP.test(texte);
-  const neuf = await q('INSERT INTO campagne_reponses (msg_id, phone) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING msg_id', [message.id, phone]);
+  const neuf = await q('INSERT INTO campagne_reponses (msg_id, phone, texte, campagne) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING msg_id', [message.id, phone, texte.slice(0, 1500), CAMPAGNE.id]);
   if (!neuf.rows.length) return stop; // déjà vu (Meta renvoie parfois deux fois)
 
   if (stop) {
@@ -216,8 +224,13 @@ async function handleMessage(message) {
 async function handleStatuses(statuses) {
   if (!ctx) return;
   for (const s of statuses || []) {
-    if (s.status !== 'failed') continue;
     const e = (s.errors && s.errors[0]) || {};
+    if (String(s.biz_opaque_callback_data || '').startsWith('campagne:') && ['delivered', 'read', 'failed'].includes(s.status)) {
+      const le = new Date((Number(s.timestamp) || Date.now() / 1000) * 1000);
+      await q(`INSERT INTO campagne_statuts (wamid, statut, le, erreur) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+        [s.id, s.status, le, s.status === 'failed' ? `${e.code || ''} ${e.title || ''}`.trim() : null]);
+    }
+    if (s.status !== 'failed') continue;
     await q(`UPDATE campagne_envois SET statut='erreur', erreur=$2 WHERE wamid=$1`, [s.id, `${e.code || ''} ${e.title || ''}`.trim()]);
     // L'avis WhatsApp n'est pas passé (fenêtre de 24 h fermée) → e-mail
     const a = await q('UPDATE campagne_reponses SET avis_wamid=NULL WHERE avis_wamid=$1 RETURNING avis', [s.id]);
@@ -302,6 +315,38 @@ async function handleDocument(message) {
   return true;
 }
 
+// ─── Page de suivi (admin) ────────────────────────────────────
+async function suivi(id) {
+  const campagnes = (await q('SELECT campagne AS id, COALESCE(titre, campagne) AS titre, statut FROM campagne_etat ORDER BY creee_le DESC')).rows;
+  const s = campagnes.find(c => c.id === id) || campagnes.find(c => c.id === CAMPAGNE.id);
+  const { rows } = await q(`SELECT e.phone, e.prenom, e.nom, e.envoye_le,
+      CASE WHEN f.wamid IS NOT NULL THEN 'erreur' ELSE e.statut END AS statut, COALESCE(f.erreur, e.erreur) AS erreur,
+      COALESCE(d.le, l.le) AS recu_le, l.le AS lu_le, r.textes AS reponses, r.le AS repondu_le, st.created_at AS stop_le
+    FROM campagne_envois e
+    LEFT JOIN campagne_statuts d ON d.wamid=e.wamid AND d.statut='delivered'
+    LEFT JOIN campagne_statuts l ON l.wamid=e.wamid AND l.statut='read'
+    LEFT JOIN campagne_statuts f ON f.wamid=e.wamid AND f.statut='failed'
+    LEFT JOIN (SELECT phone, ARRAY_AGG(COALESCE(texte, '') ORDER BY created_at) AS textes, MAX(created_at) AS le FROM campagne_reponses WHERE campagne=$1 GROUP BY phone) r ON r.phone=e.phone
+    LEFT JOIN campagne_stop st ON st.phone=e.phone
+    WHERE e.campagne=$1 ORDER BY e.prenom, e.nom, e.phone`, [s.id]);
+  return { id: s.id, titre: s.titre, etat: s.statut, campagnes, personnes: rows };
+}
+
+function installerPage(app, adminPassword) {
+  const { timingSafeEqual } = require('node:crypto');
+  const auth = (req, res, next) => {
+    const a = Buffer.from(req.get('X-Admin-Password') || ''), b = Buffer.from(adminPassword || '');
+    if (!b.length || a.length !== b.length || !timingSafeEqual(a, b)) return res.status(401).json({ error: 'Mot de passe incorrect' });
+    next();
+  };
+  app.get('/admin/campagne', (_req, res) => res.sendFile(require('node:path').join(__dirname, 'campagne.admin.html')));
+  app.get('/admin/campagne/data', auth, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(await suivi(String(req.query.id || ''))); }
+    catch (e) { console.error('Campagne, suivi :', e.message); res.status(500).json({ error: 'Impossible de charger la campagne.' }); }
+  });
+}
+
 // Numéros à exclure des autres envois groupés WhatsApp
 async function numerosStop() {
   try { return new Set((await q('SELECT phone FROM campagne_stop')).rows.map(r => r.phone)); } catch (_) { return new Set(); }
@@ -309,6 +354,7 @@ async function numerosStop() {
 
 function init(options) {
   ctx = options;
+  if (options.app) installerPage(options.app, options.adminPassword);
   const pret = ensureDB().then(() => {
     console.log('📢 Module campagne prêt');
     if (options.demarrer !== false) setInterval(tour, 5 * 60 * 1000).unref();
@@ -316,4 +362,4 @@ function init(options) {
   return { pret, handleMessage, handleStatuses, handleText, handleBouton, handleDocument, handleVideo, numerosStop };
 }
 
-module.exports = { init, lireCSV, ensureDB, importer, tour, peutEnvoyer, RE_STOP, CAMPAGNE, MAX_24H };
+module.exports = { init, suivi, lireCSV, ensureDB, importer, tour, peutEnvoyer, RE_STOP, CAMPAGNE, MAX_24H };
