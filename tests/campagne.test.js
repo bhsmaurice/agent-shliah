@@ -18,7 +18,7 @@ test('STOP reconnu seulement quand il est seul', () => {
 test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
   const { Pool } = require('pg');
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
-  await pool.query(`DROP TABLE IF EXISTS campagne_etat, campagne_envois, campagne_stop, campagne_reponses, campagne_video, contacts, conversations, sms_stop`);
+  await pool.query(`DROP TABLE IF EXISTS campagne_etat, campagne_envois, campagne_stop, campagne_reponses, campagne_video, campagne_statuts, contacts, conversations, sms_stop`);
   await pool.query(`CREATE TABLE contacts (phone TEXT UNIQUE, abonne_chabbat BOOLEAN, abonne_evenements BOOLEAN)`);
   await pool.query(`CREATE TABLE conversations (phone TEXT, question TEXT, reponse TEXT)`);
   await pool.query(`CREATE TABLE sms_stop (phone TEXT PRIMARY KEY)`);
@@ -105,6 +105,21 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     // Quelqu'un hors campagne : on ne touche à rien
     assert.equal(await m.handleMessage({ id: 'r2', from: '33699999999', type: 'text', text: { body: 'stop' } }), false);
 
+    // Suivi : reçu, lu, réponse ; les accusés des autres messages du bot sont ignorés
+    const wa = (await pool.query(`SELECT wamid FROM campagne_envois WHERE phone='33610000001'`)).rows[0].wamid;
+    const st = (id, status, o) => ({ id, status, timestamp: '1798365600', biz_opaque_callback_data: 'campagne:fin_annee_2026', ...o });
+    await m.handleStatuses([st(wa, 'delivered'), st(wa, 'read'), st(wa, 'read'), { id: 'autre', status: 'read', timestamp: '1798365600' }]);
+    assert.equal((await pool.query('SELECT COUNT(*)::int n FROM campagne_statuts')).rows[0].n, 2);
+    const p1 = (await camp.suivi()).personnes.find(p => p.phone === '33610000001');
+    assert.ok(p1.recu_le && p1.lu_le); assert.deepEqual(p1.reponses, ['Merci Rav <3']);
+    assert.equal((await camp.suivi()).personnes.length, 300);
+    // Une autre campagne a son propre historique, sans les réponses de celle-ci
+    await pool.query(`INSERT INTO campagne_etat (campagne, titre) VALUES ('pessah', 'Pessa''h')`);
+    await pool.query(`INSERT INTO campagne_envois (campagne, phone, prenom) VALUES ('pessah', '33610000001', 'P1')`);
+    const autre = await camp.suivi('pessah');
+    assert.equal(autre.titre, "Pessa'h"); assert.equal(autre.personnes.length, 1); assert.equal(autre.personnes[0].reponses, null);
+    assert.equal(autre.campagnes.length, 2);
+
     // STOP
     await pool.query(`INSERT INTO contacts VALUES ('33610000002', TRUE, TRUE)`);
     assert.equal(await m.handleMessage({ id: 'r3', from: '33610000002', type: 'text', text: { body: 'Stop' } }), true);
@@ -117,7 +132,7 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     await camp.tour();
     assert.equal(await compte('envoye'), 299);
     assert.equal((await pool.query(`SELECT statut FROM campagne_envois WHERE phone='33610000005'`)).rows[0].statut, 'attente');
-    assert.equal((await pool.query(`SELECT statut FROM campagne_etat`)).rows[0].statut, 'finie');
+    assert.equal((await pool.query(`SELECT statut FROM campagne_etat WHERE campagne='fin_annee_2026'`)).rows[0].statut, 'finie');
     const cibles = meta.filter(c => c.type === 'template' && c.to !== ADMIN).map(c => c.to);
     assert.equal(new Set(cibles).size, 299);
     assert.ok(meta.filter(c => c.type === 'template').every(c => c.template.components[0].parameters[0].video.id === 'video1'));
