@@ -4,6 +4,7 @@
 //
 //  L'admin écrit « campagne » au bot → état + boutons
 //      🧪 Essai sur moi · 🚀 Lancer · ⏸️ Pause
+//  L'admin envoie une vidéo avec la légende « campagne » → la vidéo du message
 //  L'admin envoie un fichier CSV dont le nom contient « campagne »
 //      → la liste des destinataires (colonnes telephone;prenom;nom)
 //
@@ -19,7 +20,8 @@ const { normaliserTel, telLisible } = require('../sms/sms.core');
 
 const CAMPAGNE = {
   id: 'fin_annee_2026',
-  modele: 'fin_annee_2026_derniers_jours',
+  modele: 'fin_annee_2026_belle_annee',
+  video: true, // le modèle a une vidéo en haut
   langue: 'fr',
   pasAvant: new Date('2026-12-27T11:00:00+01:00'),
   pasApres: new Date('2026-12-31T16:00:00+01:00'),
@@ -36,6 +38,8 @@ async function ensureDB() {
   await q(`CREATE TABLE IF NOT EXISTS campagne_envois (
     campagne TEXT, phone TEXT, prenom TEXT, nom TEXT, statut TEXT NOT NULL DEFAULT 'attente',
     wamid TEXT, erreur TEXT, envoye_le TIMESTAMPTZ, a_repondu BOOLEAN DEFAULT FALSE, PRIMARY KEY (campagne, phone))`);
+  await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS essai_modele TEXT`);
+  await q(`CREATE TABLE IF NOT EXISTS campagne_video (campagne TEXT PRIMARY KEY, contenu BYTEA NOT NULL, media_id TEXT, media_le TIMESTAMPTZ)`);
   await q(`CREATE INDEX IF NOT EXISTS campagne_envois_wamid ON campagne_envois (wamid)`);
   await q(`CREATE TABLE IF NOT EXISTS campagne_stop (phone TEXT PRIMARY KEY, created_at TIMESTAMPTZ DEFAULT NOW())`);
   await q(`CREATE TABLE IF NOT EXISTS campagne_reponses (msg_id TEXT PRIMARY KEY, phone TEXT, avis TEXT, avis_wamid TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
@@ -56,7 +60,28 @@ async function appelMeta(corps) {
   const e = d.error || {};
   return { ok: false, code: Number(e.code) || 0, erreur: `${e.code || r.status} ${e.message || 'réponse inattendue'}`.slice(0, 300) };
 }
-const envoyerModele = to => appelMeta({ to, type: 'template', template: { name: CAMPAGNE.modele, language: { code: CAMPAGNE.langue } } });
+// La vidéo est déposée une fois chez Meta (gardée 30 jours), puis réutilisée pour tout le monde
+async function preparerVideo() {
+  if (!CAMPAGNE.video) return null;
+  const v = (await q(`SELECT media_id, media_le > NOW() - INTERVAL '20 days' AS valable FROM campagne_video WHERE campagne=$1`, [CAMPAGNE.id])).rows[0];
+  if (!v) throw new Error('la vidéo manque. Envoie-la-moi avec la légende « campagne ».');
+  if (v.media_id && v.valable) return v.media_id;
+  const { contenu } = (await q('SELECT contenu FROM campagne_video WHERE campagne=$1', [CAMPAGNE.id])).rows[0];
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('file', new Blob([contenu], { type: 'video/mp4' }), 'campagne.mp4');
+  const res = await fetch(`https://graph.facebook.com/v25.0/${ctx.phoneNumberId}/media`, {
+    method: 'POST', headers: { Authorization: `Bearer ${ctx.whatsappToken}` }, body: form, signal: AbortSignal.timeout(60000),
+  });
+  const d = await res.json().catch(() => ({}));
+  if (!d.id) throw new Error('Meta refuse la vidéo : ' + ((d.error && d.error.message) || res.status));
+  await q('UPDATE campagne_video SET media_id=$2, media_le=NOW() WHERE campagne=$1', [CAMPAGNE.id, d.id]);
+  return d.id;
+}
+const envoyerModele = (to, videoId) => appelMeta({ to, type: 'template', template: {
+  name: CAMPAGNE.modele, language: { code: CAMPAGNE.langue },
+  ...(videoId ? { components: [{ type: 'header', parameters: [{ type: 'video', video: { id: videoId } }] }] } : {}),
+} });
 
 // ─── Liste ────────────────────────────────────────────────────
 function lireCSV(texte) {
@@ -93,7 +118,7 @@ async function peutEnvoyer(now = new Date()) {
   return !(await ctx.enChabbat(now));
 }
 
-async function statut() { return (await q('SELECT statut, essai_ok FROM campagne_etat WHERE campagne=$1', [CAMPAGNE.id])).rows[0] || { statut: 'prete', essai_ok: false }; }
+async function statut() { return (await q('SELECT statut, (essai_ok AND essai_modele=$2) AS essai_ok FROM campagne_etat WHERE campagne=$1', [CAMPAGNE.id, CAMPAGNE.modele])).rows[0] || { statut: 'prete', essai_ok: false }; }
 const changer = s => q('UPDATE campagne_etat SET statut=$2 WHERE campagne=$1', [CAMPAGNE.id, s]);
 
 async function pauseAvecAlerte(raison) {
@@ -105,7 +130,11 @@ async function tour() {
   if (enCours) return;
   enCours = true;
   try {
-    let echecs = 0;
+    let echecs = 0, videoId = null;
+    if ((await statut()).statut !== 'en_cours' || !await peutEnvoyer()) return;
+    // Avant de réserver qui que ce soit : sans vidéo, personne n'est touché
+    try { videoId = await preparerVideo(); }
+    catch (e) { await pauseAvecAlerte('Vidéo : ' + e.message); return; }
     while ((await statut()).statut === 'en_cours' && await peutEnvoyer()) {
       const n = (await q(`SELECT COUNT(*)::int AS n FROM campagne_envois WHERE envoye_le > NOW() - INTERVAL '24 hours'`)).rows[0].n;
       if (n >= MAX_24H) return;
@@ -117,7 +146,7 @@ async function tour() {
       if (!r.rows.length) { await changer('finie'); await avertir('✅ Campagne terminée.\n\n' + await resume()); return; }
       const phone = r.rows[0].phone;
       let x;
-      try { x = await envoyerModele(phone); }
+      try { x = await envoyerModele(phone, videoId); }
       catch (e) { x = { ok: false, incertain: true, code: 0, erreur: 'réseau : ' + e.message }; }
       if (x.ok) {
         echecs = 0;
@@ -223,8 +252,8 @@ async function handleText(from, text) {
 async function handleBouton(from, id) {
   if (!ctx || !ctx.isAdmin(from)) return;
   if (id === 'camp_essai') {
-    const r = await envoyerModele(from).catch(e => ({ ok: false, erreur: e.message }));
-    if (r.ok) await q('UPDATE campagne_etat SET essai_ok=TRUE WHERE campagne=$1', [CAMPAGNE.id]);
+    const r = await preparerVideo().then(v => envoyerModele(from, v)).catch(e => ({ ok: false, erreur: e.message }));
+    if (r.ok) await q('UPDATE campagne_etat SET essai_ok=TRUE, essai_modele=$2 WHERE campagne=$1', [CAMPAGNE.id, CAMPAGNE.modele]);
     else await ctx.sendWhatsApp(from, '❌ L\'essai n\'est pas passé.\n\n' + (r.code === 132001 ? 'Meta n\'a pas encore accepté le message. Réessaie plus tard.' : r.erreur));
     return;
   }
@@ -244,6 +273,21 @@ async function handleBouton(from, id) {
     await ctx.sendWhatsApp(from, '🚀 C\'est lancé. Écris « campagne » quand tu veux pour voir où on en est, ou pour arrêter.');
     tour();
   }
+}
+
+async function handleVideo(message) {
+  const v = message && message.video;
+  if (!ctx || !v || !ctx.isAdmin(message.from) || !/^\s*campagne\s*[.!]*\s*$/i.test(v.caption || '')) return false;
+  try {
+    const { buffer } = await ctx.downloadMedia(v.id);
+    if (buffer.length > 16 * 1024 * 1024) { await ctx.sendWhatsApp(message.from, '❌ La vidéo est trop lourde (16 Mo maximum).'); return true; }
+    await q(`INSERT INTO campagne_video (campagne, contenu) VALUES ($1,$2)
+             ON CONFLICT (campagne) DO UPDATE SET contenu=EXCLUDED.contenu, media_id=NULL, media_le=NULL`, [CAMPAGNE.id, buffer]);
+    await q('UPDATE campagne_etat SET essai_ok=FALSE WHERE campagne=$1', [CAMPAGNE.id]); // nouvelle vidéo → nouvel essai
+    await ctx.sendWhatsApp(message.from, '✅ Vidéo reçue pour la campagne.');
+    await montrer(message.from);
+  } catch (e) { console.error('Campagne, vidéo :', e.message); await ctx.sendWhatsApp(message.from, '❌ Je n\'ai pas pu lire la vidéo : ' + e.message); }
+  return true;
 }
 
 async function handleDocument(message) {
@@ -269,7 +313,7 @@ function init(options) {
     console.log('📢 Module campagne prêt');
     if (options.demarrer !== false) setInterval(tour, 5 * 60 * 1000).unref();
   }).catch(e => console.error('Tables campagne :', e.message));
-  return { pret, handleMessage, handleStatuses, handleText, handleBouton, handleDocument, numerosStop };
+  return { pret, handleMessage, handleStatuses, handleText, handleBouton, handleDocument, handleVideo, numerosStop };
 }
 
 module.exports = { init, lireCSV, ensureDB, importer, tour, peutEnvoyer, RE_STOP, CAMPAGNE, MAX_24H };
