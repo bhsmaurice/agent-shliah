@@ -18,15 +18,16 @@ test('STOP reconnu seulement quand il est seul', () => {
 test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
   const { Pool } = require('pg');
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
-  await pool.query(`DROP TABLE IF EXISTS campagne_etat, campagne_envois, campagne_stop, campagne_reponses, contacts, conversations, sms_stop`);
+  await pool.query(`DROP TABLE IF EXISTS campagne_etat, campagne_envois, campagne_stop, campagne_reponses, campagne_video, contacts, conversations, sms_stop`);
   await pool.query(`CREATE TABLE contacts (phone TEXT UNIQUE, abonne_chabbat BOOLEAN, abonne_evenements BOOLEAN)`);
   await pool.query(`CREATE TABLE conversations (phone TEXT, question TEXT, reponse TEXT)`);
   await pool.query(`CREATE TABLE sms_stop (phone TEXT PRIMARY KEY)`);
 
   const ADMIN = '33700000000', meta = [], textes = [], boutons = [], mails = [];
-  let reponseMeta = () => null, n = 0, chabbat = false;
+  let reponseMeta = () => null, n = 0, depots = 0, chabbat = false;
   const vraiFetch = global.fetch, vraiDate = Date;
   global.fetch = async (url, o) => {
+    if (String(url).endsWith('/media')) { depots++; return { status: 200, json: async () => ({ id: 'video1' }) }; }
     const c = JSON.parse(o.body); meta.push(c);
     const e = reponseMeta(c);
     return { status: e ? 400 : 200, json: async () => (e ? { error: e } : { messages: [{ id: 'wamid.' + (++n) }] }) };
@@ -53,6 +54,13 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     await m.handleBouton(ADMIN, 'camp_oui');
     assert.match(textes.at(-1)[1], /essai/);
 
+    // Sans vidéo : pas d'essai. Une vidéo sans la légende « campagne » n'est pas pour nous
+    await m.handleBouton(ADMIN, 'camp_essai');
+    assert.match(textes.at(-1)[1], /vidéo manque/); assert.equal(meta.length, 0);
+    assert.equal(await m.handleVideo({ from: ADMIN, video: { id: '9' } }), false);
+    assert.equal(await m.handleVideo({ from: '33611111111', video: { id: '9', caption: 'campagne' } }), false);
+    assert.equal(await m.handleVideo({ from: ADMIN, video: { id: '9', caption: 'Campagne' } }), true);
+
     // Modèle pas encore validé par Meta
     reponseMeta = () => ({ code: 132001, message: 'Template does not exist' });
     await m.handleBouton(ADMIN, 'camp_essai');
@@ -60,7 +68,8 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     reponseMeta = () => null;
     await m.handleBouton(ADMIN, 'camp_essai');
     assert.equal(meta.at(-1).to, ADMIN);
-    assert.equal(meta.at(-1).template.name, 'fin_annee_2026_derniers_jours');
+    assert.equal(meta.at(-1).template.name, 'fin_annee_2026_belle_annee');
+    assert.equal(meta.at(-1).template.components[0].parameters[0].video.id, 'video1');
 
     // Confirmation demandée, puis rien avant dimanche 11 h
     await m.handleBouton(ADMIN, 'camp_lancer');
@@ -111,5 +120,7 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     assert.equal((await pool.query(`SELECT statut FROM campagne_etat`)).rows[0].statut, 'finie');
     const cibles = meta.filter(c => c.type === 'template' && c.to !== ADMIN).map(c => c.to);
     assert.equal(new Set(cibles).size, 299);
+    assert.ok(meta.filter(c => c.type === 'template').every(c => c.template.components[0].parameters[0].video.id === 'video1'));
+    assert.equal(depots, 1); // déposée une seule fois
   } finally { global.fetch = vraiFetch; global.Date = vraiDate; await pool.end(); }
 });

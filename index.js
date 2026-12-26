@@ -1739,6 +1739,7 @@ app.post('/webhook', async (req, res) => {
 
     if (message && message.type === 'video') {
       const inserted = await pool.query('INSERT INTO messages_traites (msg_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING msg_id', [message.id]);
+      if (inserted.rows.length && await campagne.handleVideo(message)) return;
       if (inserted.rows.length) await stories.handleMedia(message.from, message);
       return;
     }
