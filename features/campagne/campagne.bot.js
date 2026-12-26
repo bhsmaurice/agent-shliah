@@ -19,7 +19,7 @@ const { normaliserTel, telLisible } = require('../sms/sms.core');
 
 const CAMPAGNE = {
   id: 'fin_annee_2026',
-  modele: 'fin_annee_2026_merci',
+  modele: 'fin_annee_2026_derniers_jours',
   langue: 'fr',
   pasAvant: new Date('2026-12-27T11:00:00+01:00'),
   pasApres: new Date('2026-12-31T16:00:00+01:00'),
