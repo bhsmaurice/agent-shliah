@@ -60,7 +60,7 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     reponseMeta = () => null;
     await m.handleBouton(ADMIN, 'camp_essai');
     assert.equal(meta.at(-1).to, ADMIN);
-    assert.equal(meta.at(-1).template.name, 'fin_annee_2026_merci');
+    assert.equal(meta.at(-1).template.name, 'fin_annee_2026_derniers_jours');
 
     // Confirmation demandée, puis rien avant dimanche 11 h
     await m.handleBouton(ADMIN, 'camp_lancer');
