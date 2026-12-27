@@ -240,7 +240,7 @@ async function handleStatuses(statuses) {
 
 // ─── Commandes de l'admin ─────────────────────────────────────
 async function resume() {
-  const c = (await q(`SELECT COUNT(*)::int AS total,
+  const c = (await q(`SELECT COUNT(*) FILTER (WHERE statut<>'retire')::int AS total,
       COUNT(*) FILTER (WHERE statut IN ('envoi','envoye'))::int AS envoyes,
       COUNT(*) FILTER (WHERE statut='attente')::int AS attente,
       COUNT(*) FILTER (WHERE statut='erreur')::int AS erreurs,
@@ -315,6 +315,14 @@ async function handleDocument(message) {
   return true;
 }
 
+// Retirer quelqu'un avant l'envoi (ou le remettre). Un message déjà parti ne change jamais.
+async function retirer(id, phone, retire) {
+  const r = await q(`UPDATE campagne_envois SET statut=$4 WHERE campagne=$1 AND phone=$2 AND statut=$3
+      AND ($4<>'attente' OR EXISTS (SELECT 1 FROM campagne_etat WHERE campagne=$1 AND statut<>'finie')) RETURNING phone`,
+    [id, phone, retire ? 'attente' : 'retire', retire ? 'retire' : 'attente']);
+  return r.rows.length > 0;
+}
+
 // ─── Page de suivi (admin) ────────────────────────────────────
 async function suivi(id) {
   const campagnes = (await q('SELECT campagne AS id, COALESCE(titre, campagne) AS titre, statut FROM campagne_etat ORDER BY creee_le DESC')).rows;
@@ -345,6 +353,14 @@ function installerPage(app, adminPassword) {
     try { res.json(await suivi(String(req.query.id || ''))); }
     catch (e) { console.error('Campagne, suivi :', e.message); res.status(500).json({ error: 'Impossible de charger la campagne.' }); }
   });
+  app.post('/admin/campagne/retirer', auth, async (req, res) => {
+    const { id, phone, retire } = req.body || {};
+    if (typeof id !== 'string' || typeof phone !== 'string' || typeof retire !== 'boolean') return res.status(400).json({ error: 'Demande incomplète.' });
+    try {
+      if (!await retirer(id, phone, retire)) return res.status(409).json({ error: retire ? 'Trop tard : le message est déjà parti pour cette personne.' : 'Impossible : la campagne est terminée, ou cette personne est déjà remise.' });
+      res.json({ ok: true });
+    } catch (e) { console.error('Campagne, retirer :', e.message); res.status(500).json({ error: 'Ça n\'a pas marché. Réessaie.' }); }
+  });
 }
 
 // Numéros à exclure des autres envois groupés WhatsApp
@@ -362,4 +378,4 @@ function init(options) {
   return { pret, handleMessage, handleStatuses, handleText, handleBouton, handleDocument, handleVideo, numerosStop };
 }
 
-module.exports = { init, suivi, lireCSV, ensureDB, importer, tour, peutEnvoyer, RE_STOP, CAMPAGNE, MAX_24H };
+module.exports = { init, suivi, retirer, lireCSV, ensureDB, importer, tour, peutEnvoyer, RE_STOP, CAMPAGNE, MAX_24H };
