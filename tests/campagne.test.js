@@ -126,15 +126,24 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     assert.ok((await m.numerosStop()).has('33610000002'));
     assert.equal((await pool.query(`SELECT abonne_chabbat a FROM contacts`)).rows[0].a, false);
 
-    // Le lendemain : la suite, sauf la personne STOP
+    // Retirée de la page : ne reçoit rien, même si la liste est renvoyée ; un message parti ne se retire pas
+    assert.equal(await camp.retirer('fin_annee_2026', '33610000290', true), true);
+    assert.equal(await camp.retirer('fin_annee_2026', '33610000291', true), true);
+    assert.equal(await camp.retirer('fin_annee_2026', '33610000291', false), true);
+    assert.equal(await camp.retirer('fin_annee_2026', '33610000001', true), false);
+    await m.handleDocument({ from: ADMIN, document: { id: '1', filename: 'campagne-liste.csv' } });
+    assert.equal(await compte('retire'), 1);
+
+    // Le lendemain : la suite, sauf la personne STOP et la personne retirée
     await pool.query(`UPDATE campagne_envois SET envoye_le = envoye_le - INTERVAL '25 hours' WHERE envoye_le IS NOT NULL`);
     maintenant += 24 * 3600 * 1000;
     await camp.tour();
-    assert.equal(await compte('envoye'), 299);
+    assert.equal(await compte('envoye'), 298);
+    assert.equal(await camp.retirer('fin_annee_2026', '33610000290', false), false); // campagne finie
     assert.equal((await pool.query(`SELECT statut FROM campagne_envois WHERE phone='33610000005'`)).rows[0].statut, 'attente');
     assert.equal((await pool.query(`SELECT statut FROM campagne_etat WHERE campagne='fin_annee_2026'`)).rows[0].statut, 'finie');
     const cibles = meta.filter(c => c.type === 'template' && c.to !== ADMIN).map(c => c.to);
-    assert.equal(new Set(cibles).size, 299);
+    assert.equal(new Set(cibles).size, 298); assert.ok(!cibles.includes('33610000290') && cibles.includes('33610000291'));
     assert.ok(meta.filter(c => c.type === 'template').every(c => c.template.components[0].parameters[0].video.id === 'video1'));
     assert.equal(depots, 1); // déposée une seule fois
   } finally { global.fetch = vraiFetch; global.Date = vraiDate; await pool.end(); }
