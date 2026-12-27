@@ -1679,6 +1679,7 @@ app.post('/webhook', async (req, res) => {
       if (buttonId && buttonId.indexOf('post_') === 0) { await posts.handleBouton(from, buttonId); return; }
       if (buttonId && buttonId.indexOf('rep_') === 0) { await repertoire.handleBouton(from, buttonId); return; }
       if (buttonId && buttonId.indexOf('radio_') === 0) { await radio.handleBouton(from, buttonId); return; }
+      if (buttonId && buttonId.indexOf('don_') === 0) { await dons.handleBouton(from, buttonId); return; }
       if (buttonId && buttonId.indexOf('camp_') === 0) { await campagne.handleBouton(from, buttonId); return; }
       if (buttonId && buttonId.indexOf('sms_') === 0) { await smsBot.handleBouton(from, buttonId); return; }
             if (buttonId && buttonId.indexOf('tsedaka_') === 0) { await gererBoutonTsedaka(from, buttonId); return; }
@@ -1784,6 +1785,8 @@ app.post('/webhook', async (req, res) => {
       if (await posts.handleText(from, text)) return;
       // CAMPAGNE — mot-clé « campagne » (admin)
       if (await campagne.handleText(from, text)) return;
+      // DONS — mots-clés « dons » et « remercier » (admin)
+      if (await dons.handleText(from, text)) return;
       // SMS — mot-clé « sms » (admin)
       if (await smsBot.handleText(from, text)) return;
       // POINTAGE — l'employée de ménage (« arrivée », « départ », « fait 1 3 ») ; admin : « heures »
@@ -3532,6 +3535,8 @@ const smsFeature = require('./features/sms/sms.server').init({ app, pool, adminP
 const smsBot = require('./features/sms/sms.bot').init({ sms: smsFeature, sendWhatsApp, sendWhatsAppButtons, isAdmin: isAuthorizedAdminCerfa, publicBaseUrl: PUBLIC_BASE_URL });
 // CAMPAGNE — message de fin d'année à la communauté (commande WhatsApp « campagne ») : voir features/campagne/
 const campagne = require('./features/campagne/campagne.bot').init({ app, adminPassword: ADMIN_PASSWORD, pool, sendWhatsApp, sendWhatsAppButtons, envoyerEmail, isAdmin: isAuthorizedAdminCerfa, adminPhone: ADMIN_PHONE, whatsappToken: WHATSAPP_TOKEN, phoneNumberId: PHONE_NUMBER_ID, downloadMedia: telechargerMediaWhatsApp, enChabbat: smsFeature.enChabbat });
+// DONS — derniers dons Keila et remerciements (commandes « dons » et « remercier », page /admin/dons) : voir features/dons/
+const dons = require('./features/dons/dons.bot').init({ app, pool, adminPassword: ADMIN_PASSWORD, sendWhatsApp, sendWhatsAppButtons, isAdmin: isAuthorizedAdminCerfa, adminPhone: ADMIN_PHONE, publicBaseUrl: PUBLIC_BASE_URL, prevenir: taches.prevenir, enChabbat: smsFeature.enChabbat });
 
 initDB().then(async () => {
   await lettresFeature.ensureDB();

@@ -425,7 +425,7 @@ function init(options) {
     .catch(e => console.error('Tâches — tables :', e.message));
   routes();
   console.log('Mon carnet (tâches) prêt');
-  return { handleText, handleAudio, vu };
+  return { handleText, handleAudio, vu, prevenir };
 }
 
 module.exports = { init };

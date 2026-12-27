@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les dons — Beth Habad S Maurice</title>
+<style>
+  :root { --bleu:#0B1B3F; --ciel:#4fb3e8; --fond:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Heebo,system-ui,-apple-system,sans-serif; background:var(--fond); color:#10223a; font-size:17px; line-height:1.4; }
+  main { max-width:760px; margin:0 auto; padding:16px 14px 50px; }
+  h1 { font-size:27px; margin:6px 0 12px; } h2 { font-size:20px; margin:26px 0 4px; } h2::first-letter { text-transform:uppercase; }
+  button, input, textarea { font:inherit; } button { cursor:pointer; }
+  .rang { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; margin-bottom:12px; } .deux { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .rang button { min-height:58px; border:0; border-radius:14px; background:#d7eefa; color:#10223a; font-weight:700; padding:6px; }
+  #onglets button { min-height:74px; font-size:19px; }
+  .rang button[aria-pressed=true] { background:var(--bleu); color:#fff; }
+  .don { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:13px 2px; border-bottom:1px solid #dce5ee; }
+  .don b, .p b { font-size:19px; overflow-wrap:anywhere; } .don strong { font-size:26px; white-space:nowrap; }
+  small { display:block; font-size:15px; color:#4c5d73; }
+  .p { border:1px solid #dce5ee; border-radius:16px; padding:15px; margin-bottom:12px; }
+  textarea { width:100%; min-height:170px; border:1px solid #bcc8d6; border-radius:12px; padding:11px; margin:10px 0; line-height:1.45; }
+  input { width:100%; padding:14px; border:1px solid #bcc8d6; border-radius:12px; margin-bottom:9px; }
+  .btn { display:block; width:100%; text-align:center; text-decoration:none; border:0; border-radius:14px; padding:16px; font-weight:700; font-size:18px; color:#fff; background:var(--bleu); margin-top:9px; }
+  .vert { background:#1f8a4c; } .clair { background:#d7eefa; color:#10223a; }
+  .aide { color:#4c5d73; margin:4px 0 12px; } #err { color:#b8392b; font-weight:600; } #err:empty { display:none; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <form id="login" hidden><h1>Les dons</h1><input type="password" id="pw" autocomplete="current-password" placeholder="Mot de passe admin" aria-label="Mot de passe admin"><button class="btn">Entrer</button></form>
+  <p id="err" role="alert"></p>
+  <div id="tout" hidden>
+    <div class="rang deux" id="onglets"><button data-o="dons">💛 Derniers dons</button><button data-o="remercier">🙏 Remercier</button></div>
+    <section id="dons"><div class="rang" id="types"><button data-t="">Tous</button><button data-t="1">Mensuel</button><button data-t="0">Direct</button></div><div id="liste"></div><button class="btn clair" id="plus" hidden>Voir plus</button><p class="aide">Dons enregistrés dans Keila. Les inscriptions payantes ne sont pas des dons.</p></section>
+    <section id="remercier" hidden><div id="contenu"></div>
+      <details><summary class="btn clair">➕ Ajouter une personne (AlloDons…)</summary><form id="ajout" class="p"><input id="a_prenom" placeholder="Prénom" aria-label="Prénom" required><input id="a_nom" placeholder="Nom" aria-label="Nom"><input id="a_tel" type="tel" placeholder="Téléphone" aria-label="Téléphone" required><button class="btn">Ajouter</button></form></details></section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const eur = n => n.toLocaleString('fr-FR', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' €';
+const P = 'Europe/Paris';
+let PW = '', onglet = 'dons', type = '', n = 20, dons = [], gens = [];
+const lire = () => { try { return localStorage.getItem('pw') || ''; } catch (e) { return ''; } };
+const garder = v => { try { v ? localStorage.setItem('pw', v) : localStorage.removeItem('pw'); } catch (e) {} };
+async function api(chemin, corps) {
+  const r = await fetch('/admin/dons/' + chemin, { method: corps ? 'POST' : 'GET', headers: { 'X-Admin-Password': PW, ...(corps ? { 'Content-Type': 'application/json' } : {}) }, body: corps ? JSON.stringify(corps) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) { PW = ''; garder(''); $('login').hidden = false; $('tout').hidden = true; }
+  if (!r.ok) throw new Error(d.error || d.message || 'Ça n\'a pas marché. Réessaie.');
+  return d;
+}
+const essayer = async f => { try { $('err').textContent = ''; await f(); } catch (e) { $('err').textContent = e.message === 'Failed to fetch' ? 'Pas de connexion. Réessaie dans un instant.' : e.message; } };
+function dessinerDons() {
+  const l = dons.filter(d => !type || d.mensuel === (type === '1')); let jour = '', s = '';
+  for (const d of l.slice(0, n)) {
+    const t = new Date(d.le), j = t.toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long', timeZone:P });
+    if (j !== jour) { s += `<h2>${h(j)}</h2>`; jour = j; }
+    s += `<div class="don"><div><b>${h(d.nom)}</b>${d.societe ? `<small>${h(d.societe)}</small>` : ''}<small>${h(t.toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit', timeZone:P }))} · ${h(d.motif)}</small><small><strong style="font-size:15px">${d.mensuel ? 'Mensuel' : 'Direct'}</strong></small></div><strong>${h(eur(d.montant))}</strong></div>`;
+  }
+  $('liste').innerHTML = s || '<p class="aide">Aucun don ici.</p>'; $('plus').hidden = l.length <= n;
+  document.querySelectorAll('#types button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === type));
+}
+const tete = g => `<b>${h((g.prenom + ' ' + g.nom).trim() || 'Sans nom')}</b><small>${g.montant ? h(eur(g.montant)) + ' par mois' : 'Ajouté par toi'}${g.ville ? ' · ' + h(g.ville) : ''}</small>`;
+function dessinerGens() {
+  const a = gens.filter(g => g.vient === null), r = gens.filter(g => g.aRemercier), deja = gens.filter(g => g.vient === false && !g.aRemercier), v = gens.filter(g => g.vient);
+  const change = (g, vient, t) => `<button class="btn clair" data-vient="${vient}" data-p="${h(g.phone)}">${t}</button>`;
+  $('contenu').innerHTML =
+    (r.length ? `<h1>🙏 À remercier : ${r.length}</h1>` + r.map(g => `<div class="p">${tete(g)}<textarea id="t${h(g.phone)}" aria-label="Message">${h(g.texte)}</textarea><button class="btn vert" data-wa="${h(g.phone)}">Ouvrir WhatsApp</button><button class="btn" data-fait="${h(g.phone)}">✅ C'est envoyé</button>${change(g, 'true', 'En fait, il vient à la choule')}</div>`).join('') : '')
+    + (a.length ? `<h1>Qui vient à la choule ? (${a.length})</h1><p class="aide">Une seule fois par personne.</p>` + a.map(g => `<div class="p">${tete(g)}<div class="rang deux" style="margin:11px 0 0"><button data-vient="true" data-p="${h(g.phone)}">✅ Il vient</button><button data-vient="false" data-p="${h(g.phone)}">❌ Il ne vient pas</button></div></div>`).join('') : '')
+    + (!r.length && !a.length ? '<h1>Tout le monde a été remercié ✅</h1>' : '')
+    + (deja.length ? `<h2>Déjà remerciés</h2>` + deja.map(g => `<div class="p">${tete(g)}<small>Remercié le ${h(new Date(g.dernier).toLocaleDateString('fr-FR', { day:'numeric', month:'long', timeZone:P }))}</small></div>`).join('') : '')
+    + (v.length ? `<h2>Viennent à la choule</h2>` + v.map(g => `<div class="p">${tete(g)}${change(g, 'false', 'En fait, il ne vient pas')}</div>`).join('') : '');
+}
+const charger = () => essayer(async () => {
+  if (!PW) { $('login').hidden = false; return; }
+  document.querySelectorAll('#onglets button').forEach(b => b.setAttribute('aria-pressed', b.dataset.o === onglet));
+  $('dons').hidden = onglet !== 'dons'; $('remercier').hidden = onglet !== 'remercier';
+  if (onglet === 'dons') { dons = (await api('derniers')).dons; dessinerDons(); } else { gens = (await api('mensuels')).gens; dessinerGens(); }
+  garder(PW); 
+}).then(() => { if (PW) { $('login').hidden = true; $('tout').hidden = false; } });
+$('login').onsubmit = e => { e.preventDefault(); PW = $('pw').value; $('pw').value = ''; charger(); };
+$('onglets').onclick = e => { const b = e.target.closest('[data-o]'); if (b) { onglet = b.dataset.o; charger(); } };
+$('types').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { type = b.dataset.t; n = 20; dessinerDons(); } };
+$('plus').onclick = () => { n += 20; dessinerDons(); };
+$('contenu').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.wa) { window.open('https://wa.me/' + b.dataset.wa + '?text=' + encodeURIComponent($('t' + b.dataset.wa).value), '_blank', 'noopener'); return; }
+  essayer(async () => { b.disabled = true; try { if (b.dataset.fait) await api('fait', { phone: b.dataset.fait }); else await api('vient', { phone: b.dataset.p, vient: b.dataset.vient === 'true' }); gens = (await api('mensuels')).gens; dessinerGens(); } finally { b.disabled = false; } });
+};
+$('ajout').onsubmit = e => { e.preventDefault(); essayer(async () => { await api('ajouter', { prenom: $('a_prenom').value, nom: $('a_nom').value, phone: $('a_tel').value }); $('ajout').reset(); gens = (await api('mensuels')).gens; dessinerGens(); scrollTo(0, 0); }); };
+if (/remercier/.test(location.hash)) onglet = 'remercier';
+const m = /access=([^&]+)/.exec(location.hash);
+if (m) { PW = decodeURIComponent(m[1]); history.replaceState(null, '', location.pathname); } else PW = lire();
+charger();
+</script>
+</body>
+</html>
