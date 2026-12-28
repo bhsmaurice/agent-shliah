@@ -93,11 +93,14 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     assert.equal(await compte('envoye'), camp.MAX_24H);
     await camp.tour(); assert.equal(await compte('envoye'), camp.MAX_24H);
 
-    // Réponse : l'admin est prévenu une seule fois, le bot continue de répondre
+    // Réponse : l'admin est prévenu une seule fois, la personne reçoit un seul merci
     const msg = { id: 'r1', from: '33610000001', type: 'text', text: { body: 'Merci Rav <3' } };
-    assert.equal(await m.handleMessage(msg), false);
+    const merci = () => textes.filter(t => t[0] === msg.from).length;
+    assert.equal(await m.handleMessage(msg), true); assert.equal(merci(), 1); assert.match(textes.at(-1)[1], /bien transmis au Rav Levi/);
     const avis = meta.at(-1); assert.equal(avis.to, ADMIN); assert.match(avis.text.body, /P1 N1/); assert.match(avis.text.body, /Merci Rav/);
-    const avant = meta.length; await m.handleMessage(msg); assert.equal(meta.length, avant);
+    const avant = meta.length; assert.equal(await m.handleMessage(msg), true); assert.equal(meta.length, avant);
+    // Même texte tout de suite après (répondeur automatique) : silence. Autre texte : le bot répond normalement
+    assert.equal(await m.handleMessage({ ...msg, id: 'r1b' }), true); assert.equal(meta.length, avant); assert.equal(merci(), 1);
     // L'avis n'arrive pas (24 h) → e-mail, texte échappé
     const w = (await pool.query(`SELECT avis_wamid FROM campagne_reponses WHERE msg_id='r1'`)).rows[0].avis_wamid;
     await m.handleStatuses([{ id: w, status: 'failed', errors: [{ code: 131047 }] }]);
@@ -111,7 +114,7 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     await m.handleStatuses([st(wa, 'delivered'), st(wa, 'read'), st(wa, 'read'), { id: 'autre', status: 'read', timestamp: '1798365600' }]);
     assert.equal((await pool.query('SELECT COUNT(*)::int n FROM campagne_statuts')).rows[0].n, 2);
     const p1 = (await camp.suivi()).personnes.find(p => p.phone === '33610000001');
-    assert.ok(p1.recu_le && p1.lu_le); assert.deepEqual(p1.reponses, ['Merci Rav <3']);
+    assert.ok(p1.recu_le && p1.lu_le); assert.deepEqual(p1.reponses, ['Merci Rav <3', 'Merci Rav <3']);
     assert.equal((await camp.suivi()).personnes.length, 300);
     // Une autre campagne a son propre historique, sans les réponses de celle-ci
     await pool.query(`INSERT INTO campagne_etat (campagne, titre) VALUES ('pessah', 'Pessa''h')`);
@@ -119,6 +122,9 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     const autre = await camp.suivi('pessah');
     assert.equal(autre.titre, "Pessa'h"); assert.equal(autre.personnes.length, 1); assert.equal(autre.personnes[0].reponses, null);
     assert.equal(autre.campagnes.length, 2);
+
+    assert.equal(await m.handleMessage({ ...msg, id: 'r1c', text: { body: 'Quels sont les horaires ?' } }), false); assert.equal(merci(), 1);
+    assert.equal(await m.handleMessage({ id: 'r1d', from: '33610000003', type: 'reaction', reaction: { emoji: '❤️' } }), false); assert.equal(textes.filter(t => t[0] === '33610000003').length, 0);
 
     // STOP
     await pool.query(`INSERT INTO contacts VALUES ('33610000002', TRUE, TRUE)`);

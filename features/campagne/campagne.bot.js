@@ -32,6 +32,8 @@ const MAX_24H = 240, HEURE_DEBUT = 10, HEURE_FIN = 20;
 const LIMITE_ATTEINTE = new Set([4, 80007, 130429, 131048, 131056]);
 const RE_STOP = /^\s*(stop|d[ée]sabonner|d[ée]sinscrire|me d[ée]sabonner)\s*[.!]*\s*$/i;
 
+const MERCI = 'Merci beaucoup pour votre message ! Il est bien transmis au Rav Levi 🤍';
+
 let ctx = null, enCours = false, repriseApres = 0;
 const q = (sql, args) => ctx.pool.query(sql, args);
 
@@ -48,6 +50,7 @@ async function ensureDB() {
   await q(`CREATE TABLE IF NOT EXISTS campagne_reponses (msg_id TEXT PRIMARY KEY, phone TEXT, avis TEXT, avis_wamid TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
   await q(`ALTER TABLE campagne_reponses ADD COLUMN IF NOT EXISTS texte TEXT`);
   await q(`ALTER TABLE campagne_reponses ADD COLUMN IF NOT EXISTS campagne TEXT`);
+  await q(`ALTER TABLE campagne_envois ADD COLUMN IF NOT EXISTS remercie BOOLEAN DEFAULT FALSE`);
   await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS titre TEXT`);
   await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS creee_le TIMESTAMPTZ DEFAULT NOW()`);
   await q(`INSERT INTO campagne_etat (campagne, titre) VALUES ($1,$2) ON CONFLICT (campagne) DO UPDATE SET titre=EXCLUDED.titre`, [CAMPAGNE.id, CAMPAGNE.titre]);
@@ -196,8 +199,10 @@ async function handleMessage(message) {
   if (!r.rows.length) return false;
   const texte = message.type === 'text' ? message.text.body : message.type === 'reaction' ? (message.reaction && message.reaction.emoji) || '' : `[${message.type === 'audio' ? 'message vocal' : message.type}]`;
   const stop = message.type === 'text' && RE_STOP.test(texte);
+  // Un répondeur automatique renvoie toujours le même texte : ne pas lui répondre en boucle
+  const repete = !!texte && (await q(`SELECT 1 FROM campagne_reponses WHERE phone=$1 AND texte=$2 AND msg_id<>$3 AND created_at > NOW() - INTERVAL '1 hour' LIMIT 1`, [phone, texte.slice(0, 1500), message.id])).rows.length > 0;
   const neuf = await q('INSERT INTO campagne_reponses (msg_id, phone, texte, campagne) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING msg_id', [message.id, phone, texte.slice(0, 1500), CAMPAGNE.id]);
-  if (!neuf.rows.length) return stop; // déjà vu (Meta renvoie parfois deux fois)
+  if (!neuf.rows.length) return true; // déjà vu (Meta renvoie parfois deux fois)
 
   if (stop) {
     await q('INSERT INTO campagne_stop (phone) VALUES ($1) ON CONFLICT DO NOTHING', [phone]);
@@ -207,6 +212,7 @@ async function handleMessage(message) {
     return true;
   }
   if (!texte) return false;
+  if (repete) return true;
   const p = r.rows[0];
   if (!p.a_repondu) {
     await q('UPDATE campagne_envois SET a_repondu=TRUE WHERE campagne=$1 AND phone=$2', [CAMPAGNE.id, phone]);
@@ -217,7 +223,14 @@ async function handleMessage(message) {
   const avis = `💬 ${qui} a répondu à ton message de fin d'année\n\n« ${texte.slice(0, 1500)} »\n\n${telLisible(phone)}\nhttps://wa.me/${phone}`;
   const wamid = await avertir(avis);
   await q('UPDATE campagne_reponses SET avis=$2, avis_wamid=$3 WHERE msg_id=$1', [message.id, avis, wamid]);
-  return false; // le bot répond normalement
+  // Première réponse : un simple merci, une seule fois. Ensuite, le bot répond normalement
+  if (['reaction', 'interactive', 'button'].includes(message.type)) return false;
+  const merci = await q(`UPDATE campagne_envois SET remercie=TRUE WHERE campagne=$1 AND phone=$2 AND NOT remercie
+      AND envoye_le > NOW() - INTERVAL '7 days' AND NOT EXISTS (SELECT 1 FROM campagne_stop s WHERE s.phone=$2) RETURNING phone`, [CAMPAGNE.id, phone]);
+  if (!merci.rows.length) return false;
+  await ctx.sendWhatsApp(message.from, MERCI);
+  await q('INSERT INTO conversations (phone, question, reponse) VALUES ($1,$2,$3)', [message.from, texte.slice(0, 1500), MERCI]);
+  return true;
 }
 
 // ─── Accusés Meta : échecs signalés après coup ────────────────
@@ -375,7 +388,7 @@ function init(options) {
     console.log('📢 Module campagne prêt');
     if (options.demarrer !== false) setInterval(tour, 5 * 60 * 1000).unref();
   }).catch(e => console.error('Tables campagne :', e.message));
-  return { pret, handleMessage, handleStatuses, handleText, handleBouton, handleDocument, handleVideo, numerosStop };
+  return { pret, handleMessage, handleStatuses, handleText, handleBouton, handleDocument, handleVideo, numerosStop, avertir };
 }
 
 module.exports = { init, suivi, retirer, lireCSV, ensureDB, importer, tour, peutEnvoyer, RE_STOP, CAMPAGNE, MAX_24H };
