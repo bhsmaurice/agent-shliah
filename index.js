@@ -1947,6 +1947,13 @@ app.post('/webhook', async (req, res) => {
           let historique = [];
           try { const hist = await pool.query('SELECT question, reponse FROM conversations WHERE phone=$1 ORDER BY created_at DESC LIMIT 5', [from]); historique = hist.rows.reverse(); } catch (e) {}
           reply = await askClaude(text, extra, historique);
+          // Panne de l'IA (crédit épuisé, réseau…) : la personne ne voit jamais l'erreur, l'admin est prévenu
+          if (/^Erreur: /.test(reply)) {
+            console.error('IA en panne :', reply.slice(0, 300));
+            const credit = /credit balance/i.test(reply);
+            await campagne.avertir(`⚠️ Le bot n'a pas pu répondre${credit ? " : il n'a plus de crédit" : ''}\n\n+${from} a écrit :\n« ${text.slice(0, 1000)} »\n\nRéponds-lui toi-même : https://wa.me/${from}`).catch(e => console.error('Alerte IA :', e.message));
+            return;
+          }
           idsInfosAEnvoyer = extraireIdsInfoUtilisees(reply);
           reply = nettoyerReponseInfoTags(reply);
         }
