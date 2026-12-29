@@ -18,7 +18,7 @@ test('STOP reconnu seulement quand il est seul', () => {
 test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
   const { Pool } = require('pg');
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
-  await pool.query(`DROP TABLE IF EXISTS campagne_etat, campagne_envois, campagne_stop, campagne_reponses, campagne_video, campagne_statuts, contacts, conversations, sms_stop`);
+  await pool.query(`DROP TABLE IF EXISTS campagne_etat, campagne_envois, campagne_stop, campagne_reponses, campagne_video, campagne_statuts, campagne_mots, contacts, conversations, sms_stop`);
   await pool.query(`CREATE TABLE contacts (phone TEXT UNIQUE, abonne_chabbat BOOLEAN, abonne_evenements BOOLEAN)`);
   await pool.query(`CREATE TABLE conversations (phone TEXT, question TEXT, reponse TEXT)`);
   await pool.query(`CREATE TABLE sms_stop (phone TEXT PRIMARY KEY)`);
@@ -126,10 +126,25 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     assert.equal(await m.handleMessage({ ...msg, id: 'r1c', text: { body: 'Quels sont les horaires ?' } }), false); assert.equal(merci(), 1);
     assert.equal(await m.handleMessage({ id: 'r1d', from: '33610000003', type: 'reaction', reaction: { emoji: '❤️' } }), false); assert.equal(textes.filter(t => t[0] === '33610000003').length, 0);
 
+    // Réponse de l'admin : une seule fois, visible dans le fil, jamais à quelqu'un qui n'a pas écrit
+    const nb = () => meta.filter(c => c.to === '33610000001' && c.type === 'text').length;
+    assert.equal((await camp.repondre('fin_annee_2026', '33610000001', 'Avec plaisir', 'cle-aaaa')).ok, true);
+    assert.equal((await camp.repondre('fin_annee_2026', '33610000001', 'Avec plaisir', 'cle-aaaa')).ok, true); assert.equal(nb(), 1);
+    assert.equal((await camp.repondre('fin_annee_2026', '33610000009', 'x', 'cle-bbbb')).code, 404);
+    reponseMeta = () => ({ code: 131047, message: 'x' });
+    assert.equal((await camp.repondre('fin_annee_2026', '33610000001', 'non', 'cle-cccc')).code, 502); reponseMeta = () => null;
+    let fil = (await camp.suivi()).personnes.find(p => p.phone === '33610000001').fil;
+    assert.deepEqual(fil.filter(x => x.moi).map(x => x.texte), ['Avec plaisir']);
+    await m.handleStatuses([{ id: (await pool.query('SELECT wamid FROM campagne_mots')).rows[0].wamid, status: 'failed', errors: [{ code: 131047 }] }]);
+    fil = (await camp.suivi()).personnes.find(p => p.phone === '33610000001').fil; assert.match(fil.find(x => x.moi).erreur, /131047/);
+    await pool.query(`UPDATE campagne_reponses SET created_at = created_at - INTERVAL '25 hours' WHERE phone='33610000003'`);
+    assert.equal((await camp.repondre('fin_annee_2026', '33610000003', 'x', 'cle-dddd')).code, 409);
+
     // STOP
     await pool.query(`INSERT INTO contacts VALUES ('33610000002', TRUE, TRUE)`);
     assert.equal(await m.handleMessage({ id: 'r3', from: '33610000002', type: 'text', text: { body: 'Stop' } }), true);
     assert.ok((await m.numerosStop()).has('33610000002'));
+    assert.equal((await camp.repondre('fin_annee_2026', '33610000002', 'x', 'cle-eeee')).code, 409);
     assert.equal((await pool.query(`SELECT abonne_chabbat a FROM contacts`)).rows[0].a, false);
 
     // Retirée de la page : ne reçoit rien, même si la liste est renvoyée ; un message parti ne se retire pas

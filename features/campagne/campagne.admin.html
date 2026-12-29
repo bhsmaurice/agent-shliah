@@ -21,6 +21,9 @@
   .p { background:#fff; border-radius:14px; padding:14px 16px; margin-bottom:9px; box-shadow:0 1px 3px rgba(0,0,0,.07); }
   .p b { font-size:19px; } .p small { display:block; color:#5d6577; font-size:15px; margin-top:3px; }
   .p q { display:block; quotes:none; background:#eef3fb; border-radius:10px; padding:9px 12px; margin-top:8px; white-space:pre-line; overflow-wrap:anywhere; }
+  .p q.moi { background:#dcf5e3; margin-left:28px; } .p q small { font-size:13px; }
+  textarea { font:inherit; font-size:18px; padding:14px; border:1px solid #bcc2d0; border-radius:12px; width:100%; margin-top:12px; min-height:110px; resize:vertical; }
+  a.act { text-align:center; text-decoration:none; }
   .aide { color:#5d6577; font-size:15px; margin:6px 4px 12px; }
   .btn { background:var(--bleu); color:#fff; border:0; border-radius:12px; padding:15px; font-weight:700; width:100%; }
   .act { display:block; width:100%; margin-top:11px; border:0; border-radius:12px; padding:14px; font-weight:700; font-size:18px; color:#fff; background:#b8392b; } .act.remet { background:#1f8a4c; } .act:disabled { opacity:.5; }
@@ -38,6 +41,8 @@
 <script>
 const $ = id => document.getElementById(id);
 const h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const brouillons = {}, cles = {}, envoi = {}; // réponses en train d'être écrites (phone → texte)
+const nouvelleCle = () => Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 let PW = '', gens = [], etat = '', vue = null, camps = [], id = '', choix = false;
 const lire = () => { try { return localStorage.getItem('pw') || ''; } catch (e) { return ''; } };
 const garder = v => { try { v ? localStorage.setItem('pw', v) : localStorage.removeItem('pw'); } catch (e) {} };
@@ -65,6 +70,12 @@ function dessiner() {
   $('tuiles').innerHTML = BLOCS.map(b => `<button class="tuile" style="background:${b.c}" data-v="${b.id}"><span>${b.ico}</span>${b.nom}<b>${gens.filter(b.f).length}</b></button>`).join('');
   if (vue) lister();
 }
+function zone(p) {
+  if (Date.now() - new Date(p.repondu_le) > 864e5) return `<p class="aide">Plus de 24 h ont passé : le bot ne peut plus répondre.</p><a class="act remet" target="_blank" rel="noopener" href="https://wa.me/${h(p.phone)}">💬 Écrire depuis mon WhatsApp</a>`;
+  if (!(p.phone in brouillons)) return `<button class="act remet" data-ouvrir="${h(p.phone)}">💬 Répondre</button>`;
+  const off = envoi[p.phone] ? ' disabled' : '';
+  return `<textarea data-txt="${h(p.phone)}" maxlength="4000" placeholder="Écris ta réponse ici" aria-label="Ta réponse"${off}>${h(brouillons[p.phone])}</textarea><button class="act remet" data-envoyer="${h(p.phone)}"${off}>${off ? 'Envoi…' : '✅ Envoyer'}</button>`;
+}
 function lister() {
   const b = BLOCS.find(x => x.id === vue), s = $('cherche').value.trim().toLowerCase();
   let l = gens.filter(b.f);
@@ -73,7 +84,7 @@ function lister() {
   if (s) l = l.filter(p => `${p.prenom} ${p.nom} ${p.phone}`.toLowerCase().includes(s));
   $('gens').innerHTML = l.map(p => `<div class="p"><b>${h([p.prenom, p.nom].filter(Boolean).join(' ') || 'Sans nom')}</b><small>+${h(p.phone)}</small>`
     + (b.d ? `<small>${b.t} ${h(quand(p[b.d]))}</small>` : '') + (b.id === 'non' ? `<small>${h(pourquoi(p.erreur))}</small>` : '')
-    + (b.id === 'rep' ? p.reponses.filter(Boolean).map(r => `<q>${h(r)}</q>`).join('') : '')
+    + (b.id === 'rep' ? p.fil.map(m => `<q${m.moi ? ' class="moi"' : ''}>${h(m.texte)}${m.moi ? `<small>${!m.erreur ? '✅ Toi, ' + h(quand(m.le)) : m.erreur === 'incertain' ? '❓ Peut-être pas parti' : '❌ Pas arrivé'}</small>` : ''}</q>`).join('') + zone(p) : '')
     + (b.id === 'att' ? `<button class="act" data-p="${h(p.phone)}">❌ Retirer</button>` : b.id === 'ret' ? `<button class="act remet" data-p="${h(p.phone)}">↩️ Remettre</button>` : '') + '</div>').join('') || '<p class="aide">Personne pour l\'instant.</p>';
 }
 async function charger() {
@@ -91,7 +102,22 @@ $('autres').onclick = () => { choix = true; dessiner(); scrollTo(0, 0); };
 $('camps').onclick = e => { const t = e.target.closest('[data-c]'); if (t) { id = t.dataset.c; choix = false; vue = null; charger(); scrollTo(0, 0); } };
 $('ret').onclick = () => { vue = null; dessiner(); scrollTo(0, 0); };
 $('cherche').oninput = lister;
+$('gens').oninput = e => { const t = e.target.dataset.txt; if (t) { brouillons[t] = e.target.value; delete cles[t]; } };
+async function repondre(phone) {
+  const texte = (brouillons[phone] || '').trim(); if (!texte || envoi[phone]) return;
+  envoi[phone] = true; cles[phone] = cles[phone] || nouvelleCle(); lister();
+  let souci = '';
+  try {
+    const r = await fetch('/admin/campagne/repondre', { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Admin-Password':PW }, body:JSON.stringify({ id, phone, texte, cle:cles[phone] }) });
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Ça n\'a pas marché. Réessaie.');
+    delete brouillons[phone]; delete cles[phone];
+  } catch (x) { souci = x.message === 'Failed to fetch' || x.message === 'Load failed' ? 'Pas de connexion. Réessaie : ton message ne partira pas deux fois.' : x.message; }
+  delete envoi[phone]; await charger(); lister(); if (souci) alert(souci);
+}
 $('gens').onclick = async e => {
+  const o = e.target.closest('[data-ouvrir]'), s = e.target.closest('[data-envoyer]');
+  if (o) { const n = o.dataset.ouvrir; brouillons[n] = ''; lister(); const z = document.querySelector(`[data-txt="${n}"]`); if (z) z.focus(); return; }
+  if (s) return repondre(s.dataset.envoyer);
   const t = e.target.closest('[data-p]'); if (!t) return;
   const retire = vue === 'att', p = gens.find(x => x.phone === t.dataset.p); t.disabled = true;
   try {
@@ -102,7 +128,7 @@ $('gens').onclick = async e => {
 };
 const m = /access=([^&]+)/.exec(location.hash);
 if (m) { PW = decodeURIComponent(m[1]); history.replaceState(null, '', location.pathname); } else PW = lire();
-charger(); setInterval(() => { if (PW && !document.hidden) charger(); }, 60000);
+charger(); setInterval(() => { if (PW && !document.hidden && !(document.activeElement && document.activeElement.dataset.txt)) charger(); }, 60000);
 </script>
 </body>
 </html>
