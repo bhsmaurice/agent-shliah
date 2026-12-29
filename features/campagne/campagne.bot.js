@@ -50,6 +50,7 @@ async function ensureDB() {
   await q(`CREATE TABLE IF NOT EXISTS campagne_reponses (msg_id TEXT PRIMARY KEY, phone TEXT, avis TEXT, avis_wamid TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
   await q(`ALTER TABLE campagne_reponses ADD COLUMN IF NOT EXISTS texte TEXT`);
   await q(`ALTER TABLE campagne_reponses ADD COLUMN IF NOT EXISTS campagne TEXT`);
+  await q(`CREATE TABLE IF NOT EXISTS campagne_mots (cle TEXT PRIMARY KEY, campagne TEXT, phone TEXT, texte TEXT, wamid TEXT, erreur TEXT, le TIMESTAMPTZ DEFAULT NOW())`);
   await q(`ALTER TABLE campagne_envois ADD COLUMN IF NOT EXISTS remercie BOOLEAN DEFAULT FALSE`);
   await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS titre TEXT`);
   await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS creee_le TIMESTAMPTZ DEFAULT NOW()`);
@@ -284,6 +285,7 @@ async function handleStatuses(statuses) {
       }
     }
     await q(`UPDATE campagne_envois SET statut='erreur', erreur=$2 WHERE wamid=$1`, [s.id, `${e.code || ''} ${e.title || ''}`.trim()]);
+    await q(`UPDATE campagne_mots SET erreur=$2 WHERE wamid=$1`, [s.id, `${e.code || ''} ${e.title || ''}`.trim()]);
     // L'avis WhatsApp n'est pas passé (fenêtre de 24 h fermée) → e-mail
     const a = await q('UPDATE campagne_reponses SET avis_wamid=NULL WHERE avis_wamid=$1 RETURNING avis', [s.id]);
     if (a.rows.length) await parEmail(a.rows[0].avis);
@@ -375,6 +377,29 @@ async function retirer(id, phone, retire) {
   return r.rows.length > 0;
 }
 
+// Réponse écrite par l'admin depuis la page de suivi. « cle » : un double appui n'envoie qu'une fois.
+async function repondre(id, phone, texte, cle) {
+  const non = (code, error) => ({ code, error });
+  const r = (await q(`SELECT MAX(created_at) > NOW() - INTERVAL '24 hours' AS ouvert, EXISTS (SELECT 1 FROM campagne_stop WHERE phone=$2) AS stop
+    FROM campagne_reponses WHERE campagne=$1 AND phone=$2`, [id, phone])).rows[0];
+  if (r.ouvert == null) return non(404, 'Cette personne n\'a pas répondu à la campagne.');
+  if (r.stop) return non(409, 'Cette personne a demandé STOP : on ne lui écrit plus.');
+  if (!r.ouvert) return non(409, 'Plus de 24 h ont passé : WhatsApp ne laisse plus le bot répondre. Écris-lui depuis ton WhatsApp.');
+  const neuf = await q('INSERT INTO campagne_mots (cle, campagne, phone, texte) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING cle', [cle, id, phone, texte]);
+  if (!neuf.rows.length) return { ok: true };
+  let x;
+  try { x = await appelMeta({ to: phone, type: 'text', text: { body: texte } }); }
+  catch (e) {
+    await q(`UPDATE campagne_mots SET erreur='incertain' WHERE cle=$1`, [cle]);
+    return non(502, 'Meta n\'a pas confirmé. Le message est peut-être parti : regarde avant de le renvoyer.');
+  }
+  if (!x.ok) { await q('DELETE FROM campagne_mots WHERE cle=$1', [cle]); return non(502, 'Le message n\'est pas parti : ' + x.erreur); }
+  await q('UPDATE campagne_mots SET wamid=$2 WHERE cle=$1', [cle, x.wamid]);
+  // Pour que le bot sache ce que le Rav a répondu
+  await q('INSERT INTO conversations (phone, question, reponse) VALUES ($1,$2,$3)', [phone, '[Admin]', texte]).catch(e => console.error('Campagne, conversation :', e.message));
+  return { ok: true };
+}
+
 // ─── Page de suivi (admin) ────────────────────────────────────
 async function suivi(id) {
   const campagnes = (await q('SELECT campagne AS id, COALESCE(titre, campagne) AS titre, statut FROM campagne_etat ORDER BY creee_le DESC')).rows;
@@ -389,6 +414,11 @@ async function suivi(id) {
     LEFT JOIN (SELECT phone, ARRAY_AGG(COALESCE(texte, '') ORDER BY created_at) AS textes, MAX(created_at) AS le FROM campagne_reponses WHERE campagne=$1 GROUP BY phone) r ON r.phone=e.phone
     LEFT JOIN campagne_stop st ON st.phone=e.phone
     WHERE e.campagne=$1 ORDER BY e.prenom, e.nom, e.phone`, [s.id]);
+  // Le fil : les messages de la personne et les réponses de l'admin, dans l'ordre
+  const fil = {};
+  for (const m of (await q(`SELECT phone, texte, created_at AS le, FALSE AS moi, NULL AS erreur FROM campagne_reponses WHERE campagne=$1 AND COALESCE(texte,'')<>''
+      UNION ALL SELECT phone, texte, le, TRUE, erreur FROM campagne_mots WHERE campagne=$1 ORDER BY le`, [s.id])).rows) (fil[m.phone] = fil[m.phone] || []).push({ texte: m.texte, le: m.le, moi: m.moi, erreur: m.erreur });
+  for (const p of rows) p.fil = fil[p.phone] || [];
   return { id: s.id, titre: s.titre, etat: s.statut, campagnes, personnes: rows };
 }
 
@@ -404,6 +434,16 @@ function installerPage(app, adminPassword) {
     res.set('Cache-Control', 'no-store');
     try { res.json(await suivi(String(req.query.id || ''))); }
     catch (e) { console.error('Campagne, suivi :', e.message); res.status(500).json({ error: 'Impossible de charger la campagne.' }); }
+  });
+  app.post('/admin/campagne/repondre', auth, async (req, res) => {
+    const { id, phone, cle } = req.body || {}, texte = String((req.body || {}).texte || '').trim();
+    if (typeof id !== 'string' || typeof phone !== 'string' || typeof cle !== 'string' || cle.length < 8 || cle.length > 80) return res.status(400).json({ error: 'Demande incomplète.' });
+    if (!texte || texte.length > 4000) return res.status(400).json({ error: texte ? 'Le message est trop long.' : 'Écris d\'abord ton message.' });
+    try {
+      const r = await repondre(id, phone, texte, cle);
+      if (!r.ok) return res.status(r.code).json({ error: r.error });
+      res.json({ ok: true });
+    } catch (e) { console.error('Campagne, répondre :', e.message); res.status(500).json({ error: 'Ça n\'a pas marché. Regarde si le message est parti avant de le renvoyer.' }); }
   });
   app.post('/admin/campagne/retirer', auth, async (req, res) => {
     const { id, phone, retire } = req.body || {};
@@ -430,4 +470,4 @@ function init(options) {
   return { pret, handleMessage, handleStatuses, handleText, handleBouton, handleDocument, handleVideo, numerosStop, avertir };
 }
 
-module.exports = { init, suivi, retirer, lireCSV, ensureDB, importer, tour, peutEnvoyer, RE_STOP, CAMPAGNE, MAX_24H };
+module.exports = { init, suivi, retirer, repondre, lireCSV, ensureDB, importer, tour, peutEnvoyer, RE_STOP, CAMPAGNE, MAX_24H };
