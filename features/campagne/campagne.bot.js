@@ -53,7 +53,37 @@ async function ensureDB() {
   await q(`ALTER TABLE campagne_envois ADD COLUMN IF NOT EXISTS remercie BOOLEAN DEFAULT FALSE`);
   await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS titre TEXT`);
   await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS creee_le TIMESTAMPTZ DEFAULT NOW()`);
+  await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS reprise_paiement BOOLEAN DEFAULT FALSE`);
   await q(`INSERT INTO campagne_etat (campagne, titre) VALUES ($1,$2) ON CONFLICT (campagne) DO UPDATE SET titre=EXCLUDED.titre`, [CAMPAGNE.id, CAMPAGNE.titre]);
+  await reprendrePaiement();
+}
+
+// Une seule fois : remet en attente les personnes refusées par Meta pour un paiement en retard (131042).
+// Jamais quelqu'un dont le message est arrivé, ni un nom déjà contacté, en attente ou retiré sous un autre numéro.
+const cleNom = p => [p.prenom, p.nom].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter(Boolean).sort().join(' ');
+async function reprendrePaiement() {
+  const c = await ctx.pool.connect();
+  try {
+    await c.query('BEGIN');
+    const u = await c.query(`UPDATE campagne_etat SET reprise_paiement=TRUE WHERE campagne=$1 AND statut IN ('en_cours','pause') AND NOT COALESCE(reprise_paiement, FALSE) RETURNING campagne`, [CAMPAGNE.id]);
+    if (u.rows.length) {
+      const { rows } = await c.query('SELECT phone, prenom, nom, statut, erreur, wamid FROM campagne_envois WHERE campagne=$1 ORDER BY phone FOR UPDATE', [CAMPAGNE.id]);
+      const livres = new Set((await c.query(`SELECT wamid FROM campagne_statuts WHERE statut IN ('delivered','read')`)).rows.map(x => x.wamid));
+      const bloque = p => p.statut === 'erreur' && /^131042\b/.test(p.erreur || '') && !livres.has(p.wamid);
+      const pris = new Set(rows.filter(p => ['envoi', 'envoye', 'attente', 'retire'].includes(p.statut) || livres.has(p.wamid)).map(cleNom).filter(Boolean));
+      const remettre = [];
+      for (const p of rows.filter(bloque)) {
+        const k = cleNom(p);
+        if (k && pris.has(k)) continue;
+        if (k) pris.add(k);
+        remettre.push(p.phone);
+      }
+      await c.query(`UPDATE campagne_envois SET statut='attente', erreur=NULL, wamid=NULL, envoye_le=NULL WHERE campagne=$1 AND statut='erreur' AND phone=ANY($2::text[])`, [CAMPAGNE.id, remettre]);
+      console.log(`Campagne : ${remettre.length} personnes remises en attente (paiement réglé)`);
+    }
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; }
+  finally { c.release(); }
 }
 
 // ─── WhatsApp ─────────────────────────────────────────────────
@@ -167,7 +197,7 @@ async function tour() {
         repriseApres = Date.now() + 60 * 60 * 1000;
         console.log('Campagne : limite Meta atteinte, reprise dans 1 h');
         return;
-      } else if (x.code === 190 || (x.code >= 132000 && x.code < 133000)) {
+      } else if (x.code === 190 || x.code === 131042 || (x.code >= 132000 && x.code < 133000)) {
         await q(`UPDATE campagne_envois SET statut='attente', envoye_le=NULL WHERE campagne=$1 AND phone=$2`, [CAMPAGNE.id, phone]);
         await pauseAvecAlerte('Meta refuse le message : ' + x.erreur);
         return;
@@ -244,6 +274,15 @@ async function handleStatuses(statuses) {
         [s.id, s.status, le, s.status === 'failed' ? `${e.code || ''} ${e.title || ''}`.trim() : null]);
     }
     if (s.status !== 'failed') continue;
+    // Paiement en retard chez Meta : la personne n'a rien reçu → elle reste en attente, et tout s'arrête
+    if (Number(e.code) === 131042) {
+      const b = await q(`UPDATE campagne_envois SET statut='attente', wamid=NULL, envoye_le=NULL WHERE wamid=$1 AND campagne=$2 AND statut IN ('envoi','envoye') RETURNING phone`, [s.id, CAMPAGNE.id]);
+      if (b.rows.length) {
+        const a = await q(`UPDATE campagne_etat SET statut='pause' WHERE campagne=$1 AND statut IN ('en_cours','finie') RETURNING campagne`, [CAMPAGNE.id]);
+        if (a.rows.length) await avertir('⚠️ Campagne mise en pause.\n\nMeta attend un paiement. Règle-le chez Meta, puis écris « campagne » et appuie sur Lancer.');
+        continue;
+      }
+    }
     await q(`UPDATE campagne_envois SET statut='erreur', erreur=$2 WHERE wamid=$1`, [s.id, `${e.code || ''} ${e.title || ''}`.trim()]);
     // L'avis WhatsApp n'est pas passé (fenêtre de 24 h fermée) → e-mail
     const a = await q('UPDATE campagne_reponses SET avis_wamid=NULL WHERE avis_wamid=$1 RETURNING avis', [s.id]);
