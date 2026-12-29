@@ -12,6 +12,9 @@
   h1 { font-size:25px; margin:4px 4px 2px; color:var(--bleu); }
   #etat { margin:0 4px 14px; color:#556; }
   .barre { height:16px; border-radius:8px; background:#dfe2ea; overflow:hidden; margin:0 0 18px; } .barre i { display:block; height:100%; background:#1f8a4c; }
+  #jour { white-space:pre-line; border-radius:18px; padding:18px; margin:0 0 18px; font-size:20px; font-weight:700; line-height:1.4; color:#fff; background:#5d6577; } #jour.fini { background:#1f8a4c; } #jour.envoi { background:#1f6fb5; }
+  #etapes:empty { display:none; } #etapes { background:#fff; border-radius:18px; padding:6px 16px; margin:0 0 18px; box-shadow:0 1px 4px rgba(0,0,0,.1); }
+  .et { display:flex; align-items:center; gap:14px; padding:12px 0; border-top:1px solid #e6e8ef; } .et:first-child { border:0; } .et span { font-size:32px; line-height:1; } .et b { display:block; font-size:19px; } .et.avenir { color:#5d6577; }
   .tuiles { display:grid; gap:13px; }
   button { font:inherit; cursor:pointer; }
   .tuile { border:0; border-radius:22px; padding:16px 18px; color:#fff; font-size:23px; font-weight:700; text-align:left; box-shadow:0 3px 8px rgba(0,0,0,.16); display:flex; align-items:center; gap:16px; width:100%; }
@@ -23,6 +26,7 @@
   .p q { display:block; quotes:none; background:#eef3fb; border-radius:10px; padding:9px 12px; margin-top:8px; white-space:pre-line; overflow-wrap:anywhere; }
   .p q.moi { background:#dcf5e3; margin-left:28px; } .p q small { font-size:13px; }
   textarea { font:inherit; font-size:18px; padding:14px; border:1px solid #bcc2d0; border-radius:12px; width:100%; margin-top:12px; min-height:110px; resize:vertical; }
+  .act.gris { background:#e6e8ef; color:#5d6577; } .sur { margin:14px 0 0; font-weight:700; font-size:18px; }
   a.act { text-align:center; text-decoration:none; }
   .aide { color:#5d6577; font-size:15px; margin:6px 4px 12px; }
   .btn { background:var(--bleu); color:#fff; border:0; border-radius:12px; padding:15px; font-weight:700; width:100%; }
@@ -35,7 +39,7 @@
   <form id="login" hidden><h1>Suivi de la campagne</h1><input type="password" id="pw" autocomplete="current-password" placeholder="Mot de passe admin" aria-label="Mot de passe admin"><button class="btn">Entrer</button></form>
   <p id="err" role="alert" class="aide"></p>
   <section id="toutes" hidden><h1>📢 Mes campagnes</h1><p class="aide">Appuie sur une campagne.</p><div class="tuiles" id="camps"></div></section>
-  <section id="home" hidden><button class="retour" id="autres">← Toutes mes campagnes</button><h1 id="nomcamp"></h1><p id="etat"></p><div class="barre"><i id="av"></i></div><div class="tuiles" id="tuiles"></div></section>
+  <section id="home" hidden><button class="retour" id="autres">← Toutes mes campagnes</button><h1 id="nomcamp"></h1><p id="etat"></p><p id="jour" hidden></p><div id="etapes"></div><div class="barre"><i id="av"></i></div><div class="tuiles" id="tuiles"></div></section>
   <section id="liste" hidden><button class="retour" id="ret">← Retour</button><h1 id="titre"></h1><p class="aide" id="note"></p><input id="cherche" type="search" placeholder="Chercher un nom" aria-label="Chercher un nom"><div id="gens"></div></section>
 </main>
 <script>
@@ -43,7 +47,7 @@ const $ = id => document.getElementById(id);
 const h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const brouillons = {}, cles = {}, envoi = {}; // réponses en train d'être écrites (phone → texte)
 const nouvelleCle = () => Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-let PW = '', gens = [], etat = '', vue = null, camps = [], id = '', choix = false;
+let jour = null, etapes = [], PW = '', gens = [], etat = '', vue = null, camps = [], id = '', choix = false;
 const lire = () => { try { return localStorage.getItem('pw') || ''; } catch (e) { return ''; } };
 const garder = v => { try { v ? localStorage.setItem('pw', v) : localStorage.removeItem('pw'); } catch (e) {} };
 const quand = d => d ? new Date(d).toLocaleString('fr-FR', { weekday:'long', day:'numeric', month:'long', hour:'2-digit', minute:'2-digit', timeZone:'Europe/Paris' }) : '';
@@ -66,9 +70,23 @@ function dessiner() {
   $('autres').hidden = camps.length < 2;
   $('camps').innerHTML = camps.map(c => `<button class="tuile" style="background:var(--bleu)" data-c="${h(c.id)}"><span>📢</span>${h(c.titre)}</button>`).join('');
   $('etat').textContent = (ETATS[etat] || etat) + ' · ' + n + ' envoyés sur ' + total;
+  $('jour').hidden = !jour; $('jour').className = jour ? jour.quoi : ''; $('jour').textContent = jour ? jour.phrase : '';
+  $('etapes').innerHTML = etapes.map(e => `<div class="et ${e.etat}"><span>${{ fait:'✅', cours:'🚀', pause:'⏸️', avenir:'⏳' }[e.etat]}</span><div><b>${h(e.nom)}${e.aujourdhui ? ' (aujourd\'hui)' : ''}</b>${h(e.texte)}</div></div>`).join('');
   $('av').style.width = (total ? 100 * n / total : 0) + '%';
   $('tuiles').innerHTML = BLOCS.map(b => `<button class="tuile" style="background:${b.c}" data-v="${b.id}"><span>${b.ico}</span>${b.nom}<b>${gens.filter(b.f).length}</b></button>`).join('');
   if (vue) lister();
+}
+let sur = null; // personne dont on demande « tu es sûr ? »
+const effacer = p => p.phone in brouillons && sur !== p.phone ? '' : sur !== p.phone ? `<button class="act gris" data-effacer="${h(p.phone)}">🗑️ Supprimer</button>`
+  : `<p class="sur">Supprimer tous ses messages de cette page ?</p><button class="act" data-oui="${h(p.phone)}">🗑️ Oui, supprimer</button><button class="act gris" data-non="1">Non, garder</button>`;
+async function supprimer(phone, bouton) {
+  bouton.disabled = true; let souci = '';
+  try {
+    const r = await fetch('/admin/campagne/supprimer', { method:'POST', headers:{ 'Content-Type':'application/json', 'X-Admin-Password':PW }, body:JSON.stringify({ id, phone }) });
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Ça n\'a pas marché. Réessaie.');
+    delete brouillons[phone];
+  } catch (x) { souci = x.message === 'Failed to fetch' || x.message === 'Load failed' ? 'Pas de connexion. Réessaie.' : x.message; }
+  sur = null; await charger(); lister(); if (souci) alert(souci);
 }
 function zone(p) {
   if (Date.now() - new Date(p.repondu_le) > 864e5) return `<p class="aide">Plus de 24 h ont passé : le bot ne peut plus répondre.</p><a class="act remet" target="_blank" rel="noopener" href="https://wa.me/${h(p.phone)}">💬 Écrire depuis mon WhatsApp</a>`;
@@ -84,7 +102,7 @@ function lister() {
   if (s) l = l.filter(p => `${p.prenom} ${p.nom} ${p.phone}`.toLowerCase().includes(s));
   $('gens').innerHTML = l.map(p => `<div class="p"><b>${h([p.prenom, p.nom].filter(Boolean).join(' ') || 'Sans nom')}</b><small>+${h(p.phone)}</small>`
     + (b.d ? `<small>${b.t} ${h(quand(p[b.d]))}</small>` : '') + (b.id === 'non' ? `<small>${h(pourquoi(p.erreur))}</small>` : '')
-    + (b.id === 'rep' ? p.fil.map(m => `<q${m.moi ? ' class="moi"' : ''}>${h(m.texte)}${m.moi ? `<small>${!m.erreur ? '✅ Toi, ' + h(quand(m.le)) : m.erreur === 'incertain' ? '❓ Peut-être pas parti' : '❌ Pas arrivé'}</small>` : ''}</q>`).join('') + zone(p) : '')
+    + (b.id === 'rep' ? p.fil.map(m => `<q${m.moi ? ' class="moi"' : ''}>${h(m.texte)}${m.moi ? `<small>${!m.erreur ? '✅ Toi, ' + h(quand(m.le)) : m.erreur === 'incertain' ? '❓ Peut-être pas parti' : '❌ Pas arrivé'}</small>` : ''}</q>`).join('') + (sur === p.phone ? '' : zone(p)) + effacer(p) : '')
     + (b.id === 'att' ? `<button class="act" data-p="${h(p.phone)}">❌ Retirer</button>` : b.id === 'ret' ? `<button class="act remet" data-p="${h(p.phone)}">↩️ Remettre</button>` : '') + '</div>').join('') || '<p class="aide">Personne pour l\'instant.</p>';
 }
 async function charger() {
@@ -93,7 +111,7 @@ async function charger() {
     const r = await fetch('/admin/campagne/data?id=' + encodeURIComponent(id), { headers: { 'X-Admin-Password': PW } });
     if (r.status === 401) { PW = ''; garder(''); $('login').hidden = false; $('home').hidden = $('liste').hidden = $('toutes').hidden = true; throw new Error('Mot de passe incorrect.'); }
     const d = await r.json(); if (!r.ok) throw new Error(d.error || d.message);
-    gens = d.personnes; etat = d.etat; camps = d.campagnes; id = d.id; $('nomcamp').textContent = '📢 ' + d.titre; garder(PW); $('err').textContent = ''; dessiner();
+    gens = d.personnes; etat = d.etat; jour = d.jour; etapes = d.etapes || []; camps = d.campagnes; id = d.id; $('nomcamp').textContent = '📢 ' + d.titre; garder(PW); $('err').textContent = ''; dessiner();
   } catch (e) { $('err').textContent = e.message === 'Failed to fetch' ? 'Pas de connexion. Réessaie dans un instant.' : e.message; }
 }
 $('login').onsubmit = e => { e.preventDefault(); PW = $('pw').value; $('pw').value = ''; charger(); };
@@ -118,6 +136,10 @@ $('gens').onclick = async e => {
   const o = e.target.closest('[data-ouvrir]'), s = e.target.closest('[data-envoyer]');
   if (o) { const n = o.dataset.ouvrir; brouillons[n] = ''; lister(); const z = document.querySelector(`[data-txt="${n}"]`); if (z) z.focus(); return; }
   if (s) return repondre(s.dataset.envoyer);
+  const x = e.target.closest('[data-effacer]'), oui = e.target.closest('[data-oui]');
+  if (x) { sur = x.dataset.effacer; return lister(); }
+  if (e.target.closest('[data-non]')) { sur = null; return lister(); }
+  if (oui) return supprimer(oui.dataset.oui, oui);
   const t = e.target.closest('[data-p]'); if (!t) return;
   const retire = vue === 'att', p = gens.find(x => x.phone === t.dataset.p); t.disabled = true;
   try {
