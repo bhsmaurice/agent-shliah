@@ -51,6 +51,7 @@ async function ensureDB() {
   await q(`ALTER TABLE campagne_reponses ADD COLUMN IF NOT EXISTS texte TEXT`);
   await q(`ALTER TABLE campagne_reponses ADD COLUMN IF NOT EXISTS campagne TEXT`);
   await q(`CREATE TABLE IF NOT EXISTS campagne_mots (cle TEXT PRIMARY KEY, campagne TEXT, phone TEXT, texte TEXT, wamid TEXT, erreur TEXT, le TIMESTAMPTZ DEFAULT NOW())`);
+  await q(`ALTER TABLE campagne_reponses ADD COLUMN IF NOT EXISTS supprime BOOLEAN DEFAULT FALSE`);
   await q(`ALTER TABLE campagne_envois ADD COLUMN IF NOT EXISTS remercie BOOLEAN DEFAULT FALSE`);
   await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS titre TEXT`);
   await q(`ALTER TABLE campagne_etat ADD COLUMN IF NOT EXISTS creee_le TIMESTAMPTZ DEFAULT NOW()`);
@@ -162,6 +163,55 @@ async function peutEnvoyer(now = new Date()) {
 
 async function statut() { return (await q('SELECT statut, (essai_ok AND essai_modele=$2) AS essai_ok FROM campagne_etat WHERE campagne=$1', [CAMPAGNE.id, CAMPAGNE.modele])).rows[0] || { statut: 'prete', essai_ok: false }; }
 const changer = s => q('UPDATE campagne_etat SET statut=$2 WHERE campagne=$1', [CAMPAGNE.id, s]);
+
+// Où en est l'envoi du jour : « fini » (maximum atteint), « envoi », « attente » (hors horaires) ou « limite » (date passée)
+async function jour(now = new Date()) {
+  const r = (await q(`SELECT COUNT(*) FILTER (WHERE envoye_le > $1::timestamptz - INTERVAL '24 hours')::int AS n,
+      MIN(envoye_le) FILTER (WHERE envoye_le > $1::timestamptz - INTERVAL '24 hours') + INTERVAL '24 hours' AS suite,
+      COUNT(*) FILTER (WHERE campagne=$2 AND statut IN ('envoi','envoye') AND (envoye_le AT TIME ZONE 'Europe/Paris')::date = ($1::timestamptz AT TIME ZONE 'Europe/Paris')::date)::int AS partis
+    FROM campagne_envois`, [now, CAMPAGNE.id])).rows[0];
+  const plein = r.n >= MAX_24H;
+  const quoi = now > CAMPAGNE.pasApres ? 'limite' : plein ? 'fini' : await peutEnvoyer(now) ? 'envoi' : 'attente';
+  return { quoi, n: r.n, partis: r.partis, suite: plein && r.suite < CAMPAGNE.pasApres ? r.suite : null };
+}
+const heureSuite = d => new Date(d).toLocaleString('fr-FR', { weekday: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
+function phraseJour(j) {
+  if (j.quoi === 'fini') return `✅ L'envoi du jour est fini : ${j.partis} messages partis aujourd'hui.` + (j.suite ? `\nLa suite : ${heureSuite(j.suite)} environ.` : '');
+  if (j.quoi === 'envoi') return `🚀 L'envoi du jour n'est pas fini : ${j.partis} messages partis aujourd'hui.`;
+  if (j.quoi === 'limite') return '⏹️ La date limite est passée : plus rien ne part.';
+  return `😴 Rien ne part en ce moment (envois de ${HEURE_DEBUT} h à ${HEURE_FIN} h, jamais Chabbat ni fête). ${j.partis} messages partis aujourd'hui.`;
+}
+
+// Les étapes, jour par jour : ce qui est fait, aujourd'hui, et ce qui est prévu jusqu'à la fin
+async function etapes(etat, now = new Date()) {
+  const cle = d => new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const nom = c => { const t = new Date(c + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); return t[0].toUpperCase() + t.slice(1); };
+  const auj = cle(now), liste = [];
+  const faits = (await q(`SELECT to_char(envoye_le AT TIME ZONE 'Europe/Paris', 'YYYY-MM-DD') AS c, COUNT(*)::int AS n FROM campagne_envois
+    WHERE campagne=$1 AND statut IN ('envoi','envoye') AND envoye_le IS NOT NULL GROUP BY 1 ORDER BY 1`, [CAMPAGNE.id])).rows;
+  for (const f of faits) if (f.c < auj) liste.push({ nom: nom(f.c), etat: 'fait', texte: `${f.n} messages partis` });
+  const partis = (faits.find(f => f.c === auj) || { n: 0 }).n;
+  if (etat === 'finie') { if (partis) liste.push({ nom: nom(auj), etat: 'fait', aujourdhui: true, texte: `${partis} messages partis` }); return liste; }
+  let reste = (await q(`SELECT COUNT(*)::int AS n FROM campagne_envois e WHERE campagne=$1 AND statut='attente' AND NOT EXISTS (SELECT 1 FROM campagne_stop s WHERE s.phone=e.phone)`, [CAMPAGNE.id])).rows[0].n;
+  const j = await jour(now), h = heureParis(now);
+  const fini = j.quoi === 'fini' || j.quoi === 'limite' || !reste || h >= HEURE_FIN;
+  if (etat === 'pause') liste.push({ nom: nom(auj), etat: 'pause', aujourdhui: true, texte: `En pause. ${partis} messages partis` });
+  else if (fini) liste.push({ nom: nom(auj), etat: 'fait', aujourdhui: true, texte: `Tout est parti pour aujourd'hui : ${partis} messages` });
+  else {
+    liste.push({ nom: nom(auj), etat: 'cours', aujourdhui: true, texte: `Pas encore fini : ${partis} messages partis` });
+    reste -= Math.min(reste, Math.max(0, MAX_24H - j.n));
+  }
+  if (etat !== 'en_cours') return liste;
+  for (let d = 1; reste > 0 && d < 60; d++) {
+    const midi = new Date(new Date(auj + 'T11:00:00Z').getTime() + d * 864e5);
+    if (cle(midi) > cle(CAMPAGNE.pasApres)) break;
+    if (await ctx.enChabbat(midi)) continue;
+    const n = Math.min(MAX_24H, reste); reste -= n;
+    liste.push({ nom: nom(cle(midi)), etat: 'avenir', texte: `Environ ${n} messages prévus` + (reste ? '' : ' : la fin') });
+  }
+  return liste;
+}
+const ICONES = { fait: '✅', cours: '🚀', pause: '⏸️', avenir: '⏳' };
 
 async function pauseAvecAlerte(raison) {
   await changer('pause');
@@ -307,7 +357,7 @@ async function montrer(from) {
   const s = await statut();
   const boutons = [{ id: 'camp_essai', title: '🧪 Essai sur moi' }];
   boutons.push(s.statut === 'en_cours' ? { id: 'camp_pause', title: '⏸️ Pause' } : { id: 'camp_lancer', title: '🚀 Lancer' });
-  await ctx.sendWhatsAppButtons(from, `📢 CAMPAGNE FIN D'ANNÉE\n\nElle est ${NOMS[s.statut]}.\n\n${await resume()}`, boutons);
+  await ctx.sendWhatsAppButtons(from, `📢 CAMPAGNE FIN D'ANNÉE\n\nElle est ${NOMS[s.statut]}.\n\n${s.statut === 'prete' ? '' : (await etapes(s.statut)).map(e => `${ICONES[e.etat]} ${e.nom}\n${e.texte}`).join('\n') + '\n\n'}${await resume()}`, boutons);
 }
 
 async function handleText(from, text) {
@@ -400,6 +450,14 @@ async function repondre(id, phone, texte, cle) {
   return { ok: true };
 }
 
+// Efface de la page les messages d'une personne et nos réponses. La ligne vide reste : Meta renvoie parfois
+// le même message, il ne doit pas réapparaître. Si la personne réécrit, elle revient dans la liste.
+async function supprimerMessages(id, phone) {
+  const r = await q('UPDATE campagne_reponses SET supprime=TRUE, texte=NULL, avis=NULL WHERE campagne=$1 AND phone=$2 AND NOT COALESCE(supprime, FALSE) RETURNING msg_id', [id, phone]);
+  await q('DELETE FROM campagne_mots WHERE campagne=$1 AND phone=$2', [id, phone]);
+  return r.rows.length > 0;
+}
+
 // ─── Page de suivi (admin) ────────────────────────────────────
 async function suivi(id) {
   const campagnes = (await q('SELECT campagne AS id, COALESCE(titre, campagne) AS titre, statut FROM campagne_etat ORDER BY creee_le DESC')).rows;
@@ -411,15 +469,17 @@ async function suivi(id) {
     LEFT JOIN campagne_statuts d ON d.wamid=e.wamid AND d.statut='delivered'
     LEFT JOIN campagne_statuts l ON l.wamid=e.wamid AND l.statut='read'
     LEFT JOIN campagne_statuts f ON f.wamid=e.wamid AND f.statut='failed'
-    LEFT JOIN (SELECT phone, ARRAY_AGG(COALESCE(texte, '') ORDER BY created_at) AS textes, MAX(created_at) AS le FROM campagne_reponses WHERE campagne=$1 GROUP BY phone) r ON r.phone=e.phone
+    LEFT JOIN (SELECT phone, ARRAY_AGG(COALESCE(texte, '') ORDER BY created_at) AS textes, MAX(created_at) AS le FROM campagne_reponses WHERE campagne=$1 AND NOT COALESCE(supprime, FALSE) GROUP BY phone) r ON r.phone=e.phone
     LEFT JOIN campagne_stop st ON st.phone=e.phone
     WHERE e.campagne=$1 ORDER BY e.prenom, e.nom, e.phone`, [s.id]);
   // Le fil : les messages de la personne et les réponses de l'admin, dans l'ordre
   const fil = {};
-  for (const m of (await q(`SELECT phone, texte, created_at AS le, FALSE AS moi, NULL AS erreur FROM campagne_reponses WHERE campagne=$1 AND COALESCE(texte,'')<>''
+  for (const m of (await q(`SELECT phone, texte, created_at AS le, FALSE AS moi, NULL AS erreur FROM campagne_reponses WHERE campagne=$1 AND COALESCE(texte,'')<>'' AND NOT COALESCE(supprime, FALSE)
       UNION ALL SELECT phone, texte, le, TRUE, erreur FROM campagne_mots WHERE campagne=$1 ORDER BY le`, [s.id])).rows) (fil[m.phone] = fil[m.phone] || []).push({ texte: m.texte, le: m.le, moi: m.moi, erreur: m.erreur });
   for (const p of rows) p.fil = fil[p.phone] || [];
-  return { id: s.id, titre: s.titre, etat: s.statut, campagnes, personnes: rows };
+  const j = s.id === CAMPAGNE.id && s.statut === 'en_cours' ? await jour() : null;
+  return { id: s.id, titre: s.titre, etat: s.statut, campagnes, personnes: rows, jour: j && { quoi: j.quoi, phrase: phraseJour(j) },
+    etapes: s.id === CAMPAGNE.id && s.statut !== 'prete' ? await etapes(s.statut) : [] };
 }
 
 function installerPage(app, adminPassword) {
@@ -444,6 +504,12 @@ function installerPage(app, adminPassword) {
       if (!r.ok) return res.status(r.code).json({ error: r.error });
       res.json({ ok: true });
     } catch (e) { console.error('Campagne, répondre :', e.message); res.status(500).json({ error: 'Ça n\'a pas marché. Regarde si le message est parti avant de le renvoyer.' }); }
+  });
+  app.post('/admin/campagne/supprimer', auth, async (req, res) => {
+    const { id, phone } = req.body || {};
+    if (typeof id !== 'string' || typeof phone !== 'string') return res.status(400).json({ error: 'Demande incomplète.' });
+    try { await supprimerMessages(id, phone); res.json({ ok: true }); }
+    catch (e) { console.error('Campagne, supprimer :', e.message); res.status(500).json({ error: 'Ça n\'a pas marché. Réessaie.' }); }
   });
   app.post('/admin/campagne/retirer', auth, async (req, res) => {
     const { id, phone, retire } = req.body || {};
@@ -470,4 +536,4 @@ function init(options) {
   return { pret, handleMessage, handleStatuses, handleText, handleBouton, handleDocument, handleVideo, numerosStop, avertir };
 }
 
-module.exports = { init, suivi, retirer, repondre, lireCSV, ensureDB, importer, tour, peutEnvoyer, RE_STOP, CAMPAGNE, MAX_24H };
+module.exports = { init, suivi, jour, phraseJour, etapes, retirer, repondre, supprimerMessages, lireCSV, ensureDB, importer, tour, peutEnvoyer, RE_STOP, CAMPAGNE, MAX_24H };

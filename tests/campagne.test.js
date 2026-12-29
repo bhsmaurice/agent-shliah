@@ -93,6 +93,15 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     assert.equal(await compte('envoye'), camp.MAX_24H);
     await camp.tour(); assert.equal(await compte('envoye'), camp.MAX_24H);
 
+    // Envoi du jour fini : la suite 24 h après le premier message ; le lendemain, ça repart
+    let j = await camp.jour(new Date());
+    assert.equal(j.quoi, 'fini'); // les dates d'envoi viennent de la vraie horloge de la base
+    assert.match(camp.phraseJour({ quoi: 'fini', partis: 240, suite: new vraiDate('2026-12-30T10:12:00Z') }), /fini : 240 .*\n.*mercredi.*11:12/);
+    assert.equal((await camp.suivi()).jour.quoi, 'fini');
+    const et = await camp.etapes('en_cours', new vraiDate());
+    assert.equal(et[0].etat, 'fait'); assert.match(et[0].texte, /Tout est parti pour aujourd'hui : 240/);
+    assert.match(et[1].texte, /^Environ 59 messages prévus : la fin$/); assert.equal(et.length, 2);
+
     // Réponse : l'admin est prévenu une seule fois, la personne reçoit un seul merci
     const msg = { id: 'r1', from: '33610000001', type: 'text', text: { body: 'Merci Rav <3' } };
     const merci = () => textes.filter(t => t[0] === msg.from).length;
@@ -139,6 +148,13 @@ test('Parcours complet', { skip: !process.env.TEST_DATABASE_URL }, async () => {
     fil = (await camp.suivi()).personnes.find(p => p.phone === '33610000001').fil; assert.match(fil.find(x => x.moi).erreur, /131047/);
     await pool.query(`UPDATE campagne_reponses SET created_at = created_at - INTERVAL '25 hours' WHERE phone='33610000003'`);
     assert.equal((await camp.repondre('fin_annee_2026', '33610000003', 'x', 'cle-dddd')).code, 409);
+
+    // Suppression : disparaît de la page, ne revient pas si Meta renvoie le même message, revient si la personne réécrit
+    assert.equal(await camp.supprimerMessages('fin_annee_2026', '33610000001'), true);
+    const lui = async () => (await camp.suivi()).personnes.find(p => p.phone === '33610000001');
+    assert.equal((await lui()).reponses, null); assert.deepEqual((await lui()).fil, []);
+    await m.handleMessage(msg); assert.equal((await lui()).reponses, null);
+    await m.handleMessage({ ...msg, id: 'r1z', text: { body: 'Encore moi' } }); assert.deepEqual((await lui()).fil.map(x => x.texte), ['Encore moi']);
 
     // STOP
     await pool.query(`INSERT INTO contacts VALUES ('33610000002', TRUE, TRUE)`);
